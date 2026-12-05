@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "PLA-AI",
+    "slug": "pla-ai",
+    "scheme": "pla-ai",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "com.plaai.mobile"
+    },
+    "plugins": ["expo-router"]
+  }
+}

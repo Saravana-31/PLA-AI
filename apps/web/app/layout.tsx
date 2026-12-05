@@ -4,8 +4,8 @@ import { colors, typography } from "@pla-ai/design-tokens";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PLA-AI | Design Foundation",
-  description: "Shared PLA-AI design tokens preview",
+  title: "PLA-AI | Personal Intelligence Workspace",
+  description: "A personal intelligence workspace for knowledge, documents, and everyday thinking.",
 };
 
 export default function RootLayout({

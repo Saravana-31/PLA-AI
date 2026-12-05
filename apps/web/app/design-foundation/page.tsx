@@ -37,6 +37,13 @@ export default function DesignFoundationPage() {
         >
           Open the UI component playground
         </Link>
+        <Link
+          className="mt-3 inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline focus-visible:outline-2"
+          href="/"
+          style={{ color: colors.secondary, outlineColor: colors.primary }}
+        >
+          Return to PLA-AI home
+        </Link>
       </header>
 
       <section className="mb-10">

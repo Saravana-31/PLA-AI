@@ -1,8 +1,9 @@
 # Initial architecture
 
-PLA-AI is a pnpm workspace containing a minimal Expo Android client, a minimal
-Next.js web client, and a shared TypeScript design-token package. This milestone
-contains no backend, persistence, authentication, or AI features.
+PLA-AI is a pnpm workspace containing an Expo Android client, a Next.js web
+client, and a shared TypeScript design-token package. Both clients have
+platform-appropriate application shells, navigation, and feature placeholders.
+There is no backend, persistence, authentication, or AI functionality.
 
 ## Workspace dependencies
 
@@ -19,6 +20,25 @@ package source, while Next.js transpiles it through `transpilePackages`.
 The mobile app uses Expo Router and React Native. The web app uses the Next.js
 App Router and Tailwind CSS. TypeScript strictness is shared through the root
 `tsconfig.base.json`; application configs add framework-specific settings.
+
+## Application shell and routes
+
+The Android app uses an Expo Router root stack with four bottom tabs: Home,
+Assistant, Memory, and Documents. Productivity, Settings, and Profile are
+secondary stack routes available from the profile menu. The tab navigator uses
+history-based back behavior; secondary screens use the native stack back action
+and respect the safe area.
+
+The web app places its workspace routes in `apps/web/app/(workspace)/`, where a
+shared client shell provides the responsive sidebar, mobile drawer, page title,
+and profile menu. The route group maps to `/`, `/assistant`, `/memory`,
+`/documents`, `/productivity`, `/settings`, and `/profile`. The component
+playground at `/design-system` remains outside the workspace shell; the original
+token preview is available at `/design-foundation`.
+
+Both clients reuse their platform-specific Task 02 UI components and the shared
+design tokens. Feature pages marked Planned are presentation-only and do not
+perform storage, account, chat, upload, or productivity operations.
 
 ## Adding design tokens
 

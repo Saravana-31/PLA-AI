@@ -68,7 +68,7 @@ export default function DesignSystemPage() {
           href="/"
           style={{ color: colors.secondary, outlineColor: colors.primary }}
         >
-          Return to design foundation
+          Return to PLA-AI home
         </Link>
       </header>
 

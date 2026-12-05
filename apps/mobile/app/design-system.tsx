@@ -57,7 +57,7 @@ export default function DesignSystemScreen() {
           PLA-AI reusable mobile components, styled with shared design tokens.
         </Text>
         <Link href="/" style={styles.backLink}>
-          Return to design foundation
+          Return to PLA-AI home
         </Link>
       </View>
 

@@ -1,8 +1,8 @@
 # PLA-AI
 
 PLA-AI (Personal Life Intelligence Assistant) is a personal intelligence
-platform. This repository contains a pnpm monorepo, shared design tokens, and
-platform-specific UI component libraries with mobile and web playgrounds.
+platform. This repository contains a pnpm monorepo, shared design tokens, platform-specific
+UI component libraries, and responsive Android and web application shells.
 Backend and product capabilities remain out of scope.
 
 ## Technology stack
@@ -17,14 +17,27 @@ Backend and product capabilities remain out of scope.
 
 ```text
 apps/
-  mobile/                 Expo Android app, UI components, and playground
-  web/                    Next.js app, UI components, and playground
+  mobile/                 Expo Android app, navigation, UI components, and playgrounds
+  web/                    Next.js app shell, routes, UI components, and playgrounds
 packages/
   design-tokens/          Shared colors, typography, spacing, and radius
 docs/
-  architecture.md         Initial workspace architecture
+  architecture.md         Workspace and application-shell architecture
   design-system.md        Component and icon usage guidance
 ```
+
+## Application routes
+
+Both apps provide Home, Assistant, Memory, Documents, Productivity, Settings,
+and Profile navigation. Assistant, Memory, Documents, and Productivity are
+clearly marked as planned features; no backend, account, storage, or AI behavior
+is implemented. The existing component showcase remains at `/design-system`,
+and the original token preview is available at `/design-foundation`.
+
+- Android: four Expo Router bottom tabs; Productivity, Settings, and Profile
+  are available from the profile menu.
+- Web: responsive sidebar, collapsible desktop navigation, mobile navigation
+  drawer, and profile menu.
 
 ## Prerequisites
 

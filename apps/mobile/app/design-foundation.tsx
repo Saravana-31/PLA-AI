@@ -18,6 +18,9 @@ export default function DesignFoundationScreen() {
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.brand}>PLA-AI</Text>
       <Text style={styles.subtitle}>Shared design foundation</Text>
+      <Link href="/" style={styles.playgroundLink}>
+        Return to PLA-AI home
+      </Link>
       <Link href="/design-system" style={styles.playgroundLink}>
         Open the UI component playground
       </Link>

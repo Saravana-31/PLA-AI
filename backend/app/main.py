@@ -1,0 +1,43 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.v1.auth import router as auth_router
+from app.api.v1.health import router as health_router
+from app.api.v1.profile import router as profile_router
+from app.core.config import Settings, get_settings
+from app.core.security import JWKSCache
+from app.services.auth_service import AuthService
+from app.services.profile_service import ProfileService
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    jwks_cache: JWKSCache | None = None,
+    profile_service: ProfileService | None = None,
+) -> FastAPI:
+    app_settings = settings or get_settings()
+    application = FastAPI(
+        title="PLA-AI API",
+        description="Authentication identity and secure profile API.",
+        version="0.1.0",
+    )
+    application.state.settings = app_settings
+    application.state.jwks_cache = jwks_cache or JWKSCache(app_settings)
+    application.state.auth_service = AuthService(app_settings)
+    application.state.profile_service = profile_service or ProfileService(app_settings)
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(app_settings.cors_allowed_origins),
+        allow_credentials=True,
+        allow_methods=["GET", "PATCH", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "apikey"],
+    )
+    application.include_router(health_router, prefix="/api/v1")
+    application.include_router(auth_router, prefix="/api/v1/auth")
+    application.include_router(profile_router, prefix="/api/v1/profile")
+    return application
+
+
+app = create_app()

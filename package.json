@@ -9,6 +9,8 @@
   "scripts": {
     "dev:web": "pnpm --filter @pla-ai/web dev",
     "dev:mobile": "pnpm --filter @pla-ai/mobile start",
+    "dev:backend": "python -m uvicorn --app-dir backend app.main:app --reload",
+    "test:backend": "python -m pytest backend/tests",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "format": "prettier --write .",

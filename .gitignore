@@ -4,6 +4,10 @@ out/
 dist/
 build/
 coverage/
+.venv/
+__pycache__/
+.pytest_cache/
+.coverage
 .expo/
 web-build/
 *.tsbuildinfo

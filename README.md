@@ -1,9 +1,10 @@
 # PLA-AI
 
 PLA-AI (Personal Life Intelligence Assistant) is a personal intelligence
-platform. This repository contains a pnpm monorepo, shared design tokens, platform-specific
-UI component libraries, and responsive Android and web application shells.
-Backend and product capabilities remain out of scope.
+platform. This repository contains a pnpm monorepo, shared design tokens,
+platform-specific UI component libraries, responsive Android and web application
+shells, and an initial FastAPI/Supabase authentication and profile foundation.
+RAG and product features remain out of scope.
 
 ## Technology stack
 
@@ -11,6 +12,9 @@ Backend and product capabilities remain out of scope.
 - React Native, Expo, Expo Router, and TypeScript for Android
 - Next.js App Router, React, TypeScript, and Tailwind CSS for web
 - `@pla-ai/design-tokens` for shared TypeScript design values
+- FastAPI, Pydantic, PyJWT, and HTTPX for the backend API
+- Supabase Auth/PostgreSQL with Row Level Security for authentication and profiles
+- Expo SecureStore on mobile and Supabase SSR cookies on web
 - ESLint and Prettier
 
 ## Repository structure
@@ -19,25 +23,32 @@ Backend and product capabilities remain out of scope.
 apps/
   mobile/                 Expo Android app, navigation, UI components, and playgrounds
   web/                    Next.js app shell, routes, UI components, and playgrounds
+backend/                  FastAPI API, JWT validation, and profile service
 packages/
   design-tokens/          Shared colors, typography, spacing, and radius
+infrastructure/
+  database/migrations/    Supabase SQL migrations
 docs/
   architecture.md         Workspace and application-shell architecture
   design-system.md        Component and icon usage guidance
+  authentication.md       Supabase setup, migration, and manual test instructions
 ```
 
 ## Application routes
 
 Both apps provide Home, Assistant, Memory, Documents, Productivity, Settings,
 and Profile navigation. Assistant, Memory, Documents, and Productivity are
-clearly marked as planned features; no backend, account, storage, or AI behavior
-is implemented. The existing component showcase remains at `/design-system`,
+clearly marked as planned features; backend APIs cover authentication identity
+and profiles only. The existing component showcase remains at `/design-system`,
 and the original token preview is available at `/design-foundation`.
 
 - Android: four Expo Router bottom tabs; Productivity, Settings, and Profile
   are available from the profile menu.
 - Web: responsive sidebar, collapsible desktop navigation, mobile navigation
   drawer, and profile menu.
+- Login and registration routes: `/login` and `/register`.
+- Backend: `/api/v1/health`, `/api/v1/auth/me`, `/api/v1/auth/validate`, and
+  `/api/v1/profile` (GET/PATCH).
 
 ## Prerequisites
 
@@ -71,6 +82,21 @@ Use the Expo CLI to open the project on an Android emulator or device. You can
 also run `pnpm --filter @pla-ai/mobile android` when an Android emulator is
 available.
 
+## Run the backend
+
+Create and activate `backend/.venv`, install `backend/requirements.txt`, and
+copy `backend/.env.example` to `backend/.env`, then run:
+
+```sh
+pnpm dev:backend
+```
+
+Run backend tests with `pnpm test:backend` while the virtual environment is
+active. Configure Supabase and apply the SQL migration before testing real
+authentication or profile access. See [docs/authentication.md](docs/authentication.md)
+for setup, environment values, SQL migration instructions, and manual client
+testing.
+
 ## Shared design tokens
 
 Both applications import tokens from `@pla-ai/design-tokens`:
@@ -95,3 +121,4 @@ See [docs/design-system.md](docs/design-system.md) for component and icon usage.
 - `pnpm typecheck`
 - `pnpm format` (write formatting)
 - `pnpm format:check`
+- `pnpm test:backend` (with the backend virtual environment active)

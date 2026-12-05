@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import type { ChangeEvent, CSSProperties, InputHTMLAttributes, ReactNode } from "react";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 
-export type InputType = "text" | "password" | "search";
+export type InputType = "text" | "password" | "search" | "email";
 
 export interface InputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,

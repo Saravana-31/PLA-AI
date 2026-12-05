@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { colors, radius, typography } from "@pla-ai/design-tokens";
 import { Avatar, IconButton } from "../ui";
+import { LogoutButton } from "../auth/LogoutButton";
 
 const navigationItems = [
   { label: "Home", href: "/", icon: House },
@@ -255,7 +256,7 @@ export function AppShell({ children }: AppShellProps) {
                   }}
                 >
                   <p className="px-3 py-2 text-sm" style={{ color: colors.muted }}>
-                    Account features are not available yet.
+                    Your account session is active.
                   </p>
                   <ProfileMenuLink
                     href="/profile"
@@ -272,6 +273,9 @@ export function AppShell({ children }: AppShellProps) {
                     label="Settings"
                     onClick={() => setProfileOpen(false)}
                   />
+                  <div className="my-2 border-t pt-2" style={{ borderColor: colors.border }}>
+                    <LogoutButton />
+                  </div>
                 </div>
               ) : null}
             </div>

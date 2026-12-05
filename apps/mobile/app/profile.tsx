@@ -1,30 +1,41 @@
+import { useState } from "react";
 import { useRouter } from "expo-router";
 import { Settings, UserRound } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { colors, spacing, typography } from "@pla-ai/design-tokens";
-import { Avatar, Button, Card } from "../components/ui";
+import { Button, Card } from "../components/ui";
+import { ProfileEditor } from "../components/profile/ProfileEditor";
 import { PageContainer } from "../components/layout/PageContainer";
 import { PageHeading } from "../components/layout/PageHeading";
+import { useAuth } from "../contexts/AuthContext";
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const { signOut } = useAuth();
+  const [error, setError] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function handleSignOut() {
+    setError("");
+    setSigningOut(true);
+    try {
+      await signOut();
+      router.replace("/login");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Sign out could not be completed.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   return (
     <PageContainer>
       <PageHeading
         title="Profile and menu"
-        description="Profile details are not available until authentication is introduced."
+        description="Manage the profile associated with your authenticated account."
       />
 
-      <Card>
-        <View style={styles.profile}>
-          <Avatar initials="PL" name="PLA-AI" size="lg" />
-          <View style={styles.profileCopy}>
-            <Text style={styles.title}>Profile placeholder</Text>
-            <Text style={styles.description}>No account is connected.</Text>
-          </View>
-        </View>
-      </Card>
+      <ProfileEditor />
 
       <View style={styles.menu}>
         <Button
@@ -43,12 +54,22 @@ export default function ProfileScreen() {
       </View>
 
       <Card title="About PLA-AI" description="Personal Life Intelligence Assistant.">
-        <Text style={styles.description}>A personal intelligence workspace in development.</Text>
+        <Text style={styles.aboutText}>A personal intelligence workspace in development.</Text>
       </Card>
 
-      <Card title="Sign out" description="Unavailable until authentication is implemented.">
-        <Button disabled onPress={() => undefined} variant="secondary">
-          Sign out
+      <Card title="Account">
+        {error ? (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+        ) : null}
+        <Button
+          disabled={signingOut}
+          loading={signingOut}
+          onPress={handleSignOut}
+          variant="secondary"
+        >
+          {signingOut ? "Signing out" : "Sign out"}
         </Button>
       </Card>
     </PageContainer>
@@ -56,16 +77,13 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  profile: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  profileCopy: { flex: 1, gap: spacing.xs },
   menu: { gap: spacing.sm },
-  title: {
-    color: colors.text,
+  error: {
+    color: colors.error,
     fontFamily: typography.fontFamily.native,
-    fontSize: typography.body.fontSize,
-    fontWeight: typography.heading3.fontWeight,
+    fontSize: typography.caption.fontSize,
   },
-  description: {
+  aboutText: {
     color: colors.muted,
     fontFamily: typography.fontFamily.native,
     fontSize: typography.caption.fontSize,

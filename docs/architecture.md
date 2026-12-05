@@ -1,9 +1,10 @@
 # Initial architecture
 
 PLA-AI is a pnpm workspace containing an Expo Android client, a Next.js web
-client, and a shared TypeScript design-token package. Both clients have
-platform-appropriate application shells, navigation, and feature placeholders.
-There is no backend, persistence, authentication, or AI functionality.
+client, a shared TypeScript design-token package, and a FastAPI backend. Both
+clients have platform-appropriate application shells and Supabase email/password
+authentication. User profile storage is backed by Supabase PostgreSQL with
+Row Level Security. There is no RAG or AI product functionality.
 
 ## Workspace dependencies
 
@@ -11,6 +12,9 @@ There is no backend, persistence, authentication, or AI functionality.
 apps/mobile ──┐
               ├──> packages/design-tokens
 apps/web ─────┘
+apps/mobile ───────> Supabase Auth
+apps/web ──────────> Supabase Auth (SSR cookies)
+apps/{mobile,web} ─> FastAPI ─> Supabase PostgREST (user JWT)
 ```
 
 Both apps declare `@pla-ai/design-tokens` as a `workspace:*` dependency and
@@ -39,6 +43,28 @@ token preview is available at `/design-foundation`.
 Both clients reuse their platform-specific Task 02 UI components and the shared
 design tokens. Feature pages marked Planned are presentation-only and do not
 perform storage, account, chat, upload, or productivity operations.
+
+## Authentication and profile security
+
+Supabase Auth handles passwords and issues access tokens. The Expo client
+persists its session through `expo-secure-store`; the web client uses
+`@supabase/ssr` cookie storage and a Next.js `proxy.ts` refresh/protection layer.
+The web profile API route verifies the signed-in Supabase user server-side
+before forwarding that user's access token to FastAPI.
+
+FastAPI validates asymmetric Supabase JWT signatures against a TTL-cached JWKS,
+including issuer, audience, expiry, issued-at, and subject claims. Legacy HS256
+tokens are checked with the Supabase Auth `/user` endpoint rather than trusting
+an unverified token or storing the project's signing secret. Profile ownership
+comes only from the verified subject. Profile PostgREST requests forward that
+user token and the public publishable key, preserving database RLS; there is no
+service-role profile access.
+
+The ordered database migration under
+`infrastructure/database/migrations/` creates the user profile table, signup
+trigger, updated timestamp trigger, and owner-only RLS policies. It must be
+applied manually to each Supabase project. Local setup and verification steps
+are in `docs/authentication.md`.
 
 ## Adding design tokens
 

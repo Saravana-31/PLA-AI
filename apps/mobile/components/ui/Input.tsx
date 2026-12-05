@@ -4,7 +4,7 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 import type { TextInputProps } from "react-native";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 
-export type InputType = "text" | "password" | "search";
+export type InputType = "text" | "password" | "search" | "email";
 
 export interface InputProps extends Omit<
   TextInputProps,
@@ -63,7 +63,14 @@ export function Input({
           accessibilityLabel={accessibilityLabel ?? label}
           accessibilityHint={error ?? helperText ?? accessibilityHint}
           accessibilityState={{ disabled: unavailable }}
-          autoComplete={type === "password" ? "password" : textInputProps.autoComplete}
+          autoComplete={
+            type === "password"
+              ? "password"
+              : type === "email"
+                ? "email"
+                : textInputProps.autoComplete
+          }
+          autoCapitalize={type === "email" ? "none" : textInputProps.autoCapitalize}
           editable={!unavailable}
           onBlur={(event) => {
             setFocused(false);
@@ -76,6 +83,7 @@ export function Input({
           }}
           placeholder={placeholder}
           placeholderTextColor={colors.muted}
+          keyboardType={type === "email" ? "email-address" : textInputProps.keyboardType}
           returnKeyType={type === "search" ? "search" : textInputProps.returnKeyType}
           secureTextEntry={type === "password"}
           style={styles.input}

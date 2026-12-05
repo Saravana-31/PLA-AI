@@ -1,4 +1,5 @@
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
+import Link from "next/link";
 
 const palette = Object.entries(colors);
 const typeSamples = [
@@ -29,6 +30,13 @@ export default function DesignFoundationPage() {
         <p className="mt-2" style={{ color: colors.muted, fontSize: typography.body.fontSize }}>
           Shared design foundation
         </p>
+        <Link
+          className="mt-3 inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline focus-visible:outline-2"
+          href="/design-system"
+          style={{ color: colors.secondary, outlineColor: colors.primary }}
+        >
+          Open the UI component playground
+        </Link>
       </header>
 
       <section className="mb-10">

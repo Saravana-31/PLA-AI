@@ -1,4 +1,5 @@
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Link } from "expo-router";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 
 const palette = Object.entries(colors);
@@ -17,6 +18,9 @@ export default function DesignFoundationScreen() {
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.brand}>PLA-AI</Text>
       <Text style={styles.subtitle}>Shared design foundation</Text>
+      <Link href="/design-system" style={styles.playgroundLink}>
+        Open the UI component playground
+      </Link>
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Color palette</Text>
@@ -100,6 +104,13 @@ const styles = StyleSheet.create({
     fontSize: typography.body.fontSize,
     marginTop: spacing.xs,
     marginBottom: spacing["2xl"],
+  },
+  playgroundLink: {
+    color: colors.secondary,
+    fontSize: typography.body.fontSize,
+    fontFamily: typography.fontFamily.native,
+    marginBottom: spacing["2xl"],
+    textDecorationLine: "underline",
   },
   section: { marginBottom: spacing.xl },
   sectionTitle: {

@@ -1,9 +1,9 @@
 # PLA-AI
 
 PLA-AI (Personal Life Intelligence Assistant) is a personal intelligence
-platform. This repository currently establishes the monorepo, a shared design
-token package, and minimal mobile and web previews. Backend and product
-capabilities are intentionally out of scope for this foundation milestone.
+platform. This repository contains a pnpm monorepo, shared design tokens, and
+platform-specific UI component libraries with mobile and web playgrounds.
+Backend and product capabilities remain out of scope.
 
 ## Technology stack
 
@@ -17,12 +17,13 @@ capabilities are intentionally out of scope for this foundation milestone.
 
 ```text
 apps/
-  mobile/                 Expo Android app and design-foundation preview
-  web/                    Next.js app and responsive design-foundation preview
+  mobile/                 Expo Android app, UI components, and playground
+  web/                    Next.js app, UI components, and playground
 packages/
   design-tokens/          Shared colors, typography, spacing, and radius
 docs/
   architecture.md         Initial workspace architecture
+  design-system.md        Component and icon usage guidance
 ```
 
 ## Prerequisites
@@ -73,6 +74,7 @@ package rather than defining duplicates in an app. Semantic colors are
 success `#34D399`, warning `#FBBF24`, error `#F87171`, and information `#60A5FA`.
 
 See [docs/architecture.md](docs/architecture.md) for workspace dependencies.
+See [docs/design-system.md](docs/design-system.md) for component and icon usage.
 
 ## Root commands
 

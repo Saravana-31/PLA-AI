@@ -1,14 +1,12 @@
 from bisect import bisect_left
 from dataclasses import dataclass
-from typing import Protocol
 
 from app.rag.extraction.pdf_extractor import ExtractedPage
-
-
-class Tokenizer(Protocol):
-    def __call__(self, text: str, **kwargs: object) -> dict[str, object]: ...
-
-    def encode(self, text: str, **kwargs: object) -> list[int]: ...
+from app.rag.tokenization import (
+    Tokenizer,
+    count_tokens_without_length_warning,
+    encode_without_length_warning,
+)
 
 
 @dataclass(frozen=True)
@@ -49,15 +47,10 @@ def chunk_pages(
     if not document_text.strip():
         return []
 
-    tokenized = tokenizer(
-        document_text,
-        add_special_tokens=False,
-        return_offsets_mapping=True,
-    )
-    raw_offsets = tokenized.get("offset_mapping")
-    if not isinstance(raw_offsets, list) or not raw_offsets:
+    tokenized = encode_without_length_warning(tokenizer, document_text)
+    if not tokenized.offsets:
         return []
-    offsets = [(int(offset[0]), int(offset[1])) for offset in raw_offsets]
+    offsets = [(int(offset[0]), int(offset[1])) for offset in tokenized.offsets]
     token_ends = [offset[1] for offset in offsets]
 
     chunks: list[TextChunk] = []
@@ -91,7 +84,7 @@ def chunk_pages(
             for page_start, page_end, page_number in page_spans
             if page_number is not None and page_start < end_char and page_end > start_char
         ]
-        token_count = len(tokenizer.encode(content, add_special_tokens=False))
+        token_count = count_tokens_without_length_warning(tokenizer, content)
         chunks.append(
             TextChunk(
                 chunk_index=len(chunks),

@@ -2,6 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabasePublicConfig } from "./config";
+import { getVerifiedUserSession } from "./session";
+import type { VerifiedServerSession } from "./session";
 
 export async function createServerSupabaseClient(): Promise<SupabaseClient> {
   const config = getSupabasePublicConfig();
@@ -26,4 +28,9 @@ export async function createServerSupabaseClient(): Promise<SupabaseClient> {
       },
     },
   });
+}
+
+export async function getVerifiedServerSession(): Promise<VerifiedServerSession> {
+  const supabase = await createServerSupabaseClient();
+  return getVerifiedUserSession(supabase.auth);
 }

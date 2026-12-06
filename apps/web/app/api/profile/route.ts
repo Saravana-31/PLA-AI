@@ -1,29 +1,25 @@
 import { NextResponse } from "next/server";
-import { createServerSupabaseClient } from "../../../lib/supabase/server";
+import { getVerifiedServerSession } from "../../../lib/supabase/server";
 
 type ProfileMethod = "GET" | "PATCH";
 
 async function proxyProfileRequest(request: Request, method: ProfileMethod) {
-  let supabase;
+  let auth;
   try {
-    supabase = await createServerSupabaseClient();
+    auth = await getVerifiedServerSession();
   } catch {
     return NextResponse.json({ detail: "Authentication is not configured." }, { status: 503 });
   }
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) {
-    return NextResponse.json({ detail: "Authentication required." }, { status: 401 });
-  }
-
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session) {
-    return NextResponse.json({ detail: "Authentication required." }, { status: 401 });
+  if (!auth.user || !auth.accessToken) {
+    return NextResponse.json(
+      {
+        detail:
+          auth.status === 401
+            ? "Authentication required."
+            : "Authentication verification is temporarily unavailable.",
+      },
+      { status: auth.status },
+    );
   }
 
   const backendUrl = process.env.API_BASE_URL?.trim();
@@ -57,7 +53,7 @@ async function proxyProfileRequest(request: Request, method: ProfileMethod) {
     const response = await fetch(`${backendUrl.replace(/\/+$/, "")}/api/v1/profile`, {
       method,
       headers: {
-        Authorization: `Bearer ${session.access_token}`,
+        Authorization: `Bearer ${auth.accessToken}`,
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       ...(body ? { body } : {}),
@@ -65,7 +61,12 @@ async function proxyProfileRequest(request: Request, method: ProfileMethod) {
     });
     const responseBody = await response.json();
     return NextResponse.json(responseBody, { status: response.status });
-  } catch {
+  } catch (error) {
+    console.error("Profile backend request failed.", {
+      method,
+      path: "/api/v1/profile",
+      error: error instanceof Error ? error.name : "UnknownError",
+    });
     return NextResponse.json(
       { detail: "Profile API is temporarily unavailable." },
       { status: 502 },

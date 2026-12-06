@@ -30,12 +30,22 @@ function getSafeNextPath(value: string | null, baseUrl: URL) {
 }
 
 export async function proxy(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl;
+  const isAuthPage = pathname === "/login" || pathname === "/register";
+  if (!isProtectedRoute(pathname) && !isAuthPage) {
+    return NextResponse.next({ request });
+  }
+
   const config = getSupabasePublicConfig();
   if (!config) {
     return NextResponse.next({ request });
   }
 
   let response = NextResponse.next({ request });
+  const refreshedCookies = new Map<
+    string,
+    { name: string; value: string; options?: Parameters<typeof response.cookies.set>[0] }
+  >();
   const supabase = createServerClient(config.url, config.publishableKey, {
     cookies: {
       getAll() {
@@ -47,6 +57,7 @@ export async function proxy(request: NextRequest) {
         });
         response = NextResponse.next({ request });
         cookiesToSet.forEach(({ name, value, options }) => {
+          refreshedCookies.set(name, { name, value, options });
           response.cookies.set(name, value, options);
         });
       },
@@ -55,9 +66,32 @@ export async function proxy(request: NextRequest) {
 
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
-  const { pathname, searchParams } = request.nextUrl;
-  const isAuthPage = pathname === "/login" || pathname === "/register";
+  if (error) {
+    if (error.code === "refresh_token_not_found") {
+      const { error: clearError } = await supabase.auth.signOut({ scope: "local" });
+      if (clearError) {
+        console.error("Could not clear the invalid Supabase session in proxy.", {
+          code: clearError.code,
+          status: clearError.status,
+        });
+        return NextResponse.json(
+          { detail: "Authentication could not be completed." },
+          { status: 503 },
+        );
+      }
+    } else {
+      console.error("Supabase session verification failed in proxy.", {
+        code: error.code,
+        status: error.status,
+      });
+      return NextResponse.json(
+        { detail: "Authentication verification is temporarily unavailable." },
+        { status: 503 },
+      );
+    }
+  }
 
   if (isProtectedRoute(pathname) && !user) {
     const redirectUrl = request.nextUrl.clone();
@@ -65,7 +99,9 @@ export async function proxy(request: NextRequest) {
     redirectUrl.search = "";
     redirectUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
     const redirect = NextResponse.redirect(redirectUrl);
-    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    refreshedCookies.forEach(({ name, value, options }) =>
+      redirect.cookies.set(name, value, options),
+    );
     return redirect;
   }
 
@@ -77,7 +113,9 @@ export async function proxy(request: NextRequest) {
     redirectUrl.search = nextUrl.search;
     redirectUrl.hash = "";
     const redirect = NextResponse.redirect(redirectUrl);
-    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    refreshedCookies.forEach(({ name, value, options }) =>
+      redirect.cookies.set(name, value, options),
+    );
     return redirect;
   }
 
@@ -85,5 +123,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|design-system|design-foundation).*)"],
+  matcher: [
+    "/((?!api/|auth/callback|_next/static|_next/image|favicon.ico|design-system|design-foundation).*)",
+  ],
 };

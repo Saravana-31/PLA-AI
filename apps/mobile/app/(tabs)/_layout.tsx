@@ -10,6 +10,7 @@ export default function TabLayout() {
     <Tabs
       backBehavior="history"
       screenOptions={{
+        sceneStyle: { backgroundColor: colors.background },
         headerRight: () => <ProfileMenuButton />,
         headerStyle: { backgroundColor: colors.background },
         headerTitleStyle: {

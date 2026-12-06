@@ -1,8 +1,9 @@
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import AnyHttpUrl, Field, model_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +18,10 @@ class Settings(BaseSettings):
     supabase_publishable_key: str | None = Field(
         default=None,
         validation_alias="SUPABASE_PUBLISHABLE_KEY",
+    )
+    supabase_service_role_key: SecretStr | None = Field(
+        default=None,
+        validation_alias="SUPABASE_SERVICE_ROLE_KEY",
     )
     supabase_jwks_url: AnyHttpUrl | None = Field(default=None, validation_alias="SUPABASE_JWKS_URL")
     supabase_jwt_issuer: str | None = Field(default=None, validation_alias="SUPABASE_JWT_ISSUER")
@@ -53,6 +58,48 @@ class Settings(BaseSettings):
     chunk_size_tokens: int = Field(default=500, ge=1, validation_alias="CHUNK_SIZE_TOKENS")
     chunk_overlap_tokens: int = Field(default=80, ge=0, validation_alias="CHUNK_OVERLAP_TOKENS")
     embedding_batch_size: int = Field(default=16, ge=1, validation_alias="EMBEDDING_BATCH_SIZE")
+    retrieval_top_k: int = Field(default=5, ge=1, le=20, validation_alias="RETRIEVAL_TOP_K")
+    retrieval_similarity_threshold: float = Field(
+        default=0.79,
+        ge=0,
+        le=1,
+        validation_alias="RETRIEVAL_SIMILARITY_THRESHOLD",
+    )
+    rag_max_context_tokens: int = Field(
+        default=6000,
+        ge=500,
+        le=16000,
+        validation_alias="RAG_MAX_CONTEXT_TOKENS",
+    )
+    max_chat_message_chars: int = Field(
+        default=8000,
+        ge=1,
+        le=8000,
+        validation_alias="MAX_CHAT_MESSAGE_CHARS",
+    )
+    llm_provider: Literal["groq", "ollama"] = Field(
+        default="groq",
+        validation_alias="LLM_PROVIDER",
+    )
+    groq_api_key: SecretStr | None = Field(default=None, validation_alias="GROQ_API_KEY")
+    groq_model: str | None = Field(default=None, validation_alias="GROQ_MODEL")
+    ollama_base_url: AnyHttpUrl = Field(
+        default="http://127.0.0.1:11434",
+        validation_alias="OLLAMA_BASE_URL",
+    )
+    ollama_model: str | None = Field(default=None, validation_alias="OLLAMA_MODEL")
+    llm_timeout_seconds: float = Field(
+        default=60,
+        gt=0,
+        le=180,
+        validation_alias="LLM_TIMEOUT_SECONDS",
+    )
+    conversation_history_messages: int = Field(
+        default=8,
+        ge=0,
+        le=20,
+        validation_alias="CONVERSATION_HISTORY_MESSAGES",
+    )
 
     @model_validator(mode="after")
     def validate_document_pipeline_settings(self) -> "Settings":
@@ -60,6 +107,10 @@ class Settings(BaseSettings):
             raise ValueError("Chunk overlap must be smaller than chunk size.")
         if self.embedding_dimensions != 384:
             raise ValueError("The configured document migration requires 384-dimensional embeddings.")
+        if self.groq_model is not None and not self.groq_model.strip():
+            raise ValueError("GROQ_MODEL cannot be empty.")
+        if self.ollama_model is not None and not self.ollama_model.strip():
+            raise ValueError("OLLAMA_MODEL cannot be empty.")
         return self
 
     @property

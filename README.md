@@ -3,9 +3,8 @@
 PLA-AI (Personal Life Intelligence Assistant) is a personal intelligence
 platform. This repository contains a pnpm monorepo, shared design tokens,
 platform-specific UI component libraries, responsive Android and web application
-shells, a FastAPI/Supabase authentication and profile foundation, and a private
-PDF/TXT ingestion pipeline with multilingual embeddings. Conversational RAG and
-other product features remain out of scope.
+shells, a FastAPI/Supabase authentication foundation, private PDF/TXT ingestion,
+and multilingual semantic retrieval with cited conversational RAG.
 
 ## Technology stack
 
@@ -16,6 +15,7 @@ other product features remain out of scope.
 - FastAPI, Pydantic, PyJWT, and HTTPX for the backend API
 - PyMuPDF and Sentence Transformers (`intfloat/multilingual-e5-small`) for
   document extraction and CPU embeddings; pgvector for vector storage
+- Groq as the configurable hosted LLM provider, with optional Ollama support
 - Supabase Auth/PostgreSQL with Row Level Security for authentication, profiles,
   and personal documents
 - Expo SecureStore on mobile and Supabase SSR cookies on web
@@ -31,21 +31,24 @@ backend/                  FastAPI API, JWT/profile services, and PDF/TXT ingesti
 packages/
   design-tokens/          Shared colors, typography, spacing, and radius
 infrastructure/
-  database/migrations/    Supabase profile and document/RLS/pgvector migrations
+  database/migrations/    Supabase schema, RLS/pgvector, and security migrations
 docs/
   architecture.md         Workspace and application-shell architecture
   design-system.md        Component and icon usage guidance
   authentication.md       Supabase setup, migration, and manual test instructions
   document-ingestion.md   Document ingestion setup, processing, and verification
+  conversational-rag.md   Retrieval, provider, conversation, migration, and evaluation guide
 ```
 
 ## Application routes
 
 Both apps provide Home, Assistant, Memory, Documents, Productivity, Settings,
-and Profile navigation. Assistant, Memory, and Productivity remain planned
-features. Documents supports authenticated PDF/TXT upload, status, details, and
-deletion. The existing component showcase remains at `/design-system`,
-and the original token preview is available at `/design-foundation`.
+and Profile navigation. Memory and Productivity remain planned features. The
+Assistant supports authenticated conversations with semantic retrieval and
+source citations. Documents supports authenticated PDF/TXT upload, status,
+details, and deletion. The existing component showcase remains at
+`/design-system`, and the original token preview is available at
+`/design-foundation`.
 
 - Android: four Expo Router bottom tabs; Productivity, Settings, and Profile
   are available from the profile menu.
@@ -54,7 +57,7 @@ and the original token preview is available at `/design-foundation`.
 - Login and registration routes: `/login` and `/register`.
 - Backend: `/api/v1/health`, `/api/v1/auth/me`, `/api/v1/auth/validate`,
   `/api/v1/profile` (GET/PATCH), and `/api/v1/documents` upload/list/detail/
-  status/delete endpoints.
+  status/delete endpoints, plus `/api/v1/conversations` CRUD and message APIs.
 
 ## Prerequisites
 
@@ -98,12 +101,17 @@ pnpm dev:backend
 ```
 
 Run backend tests with `pnpm test:backend` while the virtual environment is
-active. Configure Supabase and apply the SQL migration before testing real
-authentication or profile access. See [docs/authentication.md](docs/authentication.md)
-for setup, environment values, SQL migration instructions, and manual client
-testing. Apply both migrations before using Documents; see
-[docs/document-ingestion.md](docs/document-ingestion.md) for private bucket and
-RLS setup, model configuration, and manual ingestion checks.
+active. Configure Supabase and apply the SQL migrations before testing real
+authentication, document, or conversation access. See
+[docs/authentication.md](docs/authentication.md) for auth setup and
+[docs/document-ingestion.md](docs/document-ingestion.md) for private document
+storage. The existing project already has the profile, document, and original
+conversational migrations applied; apply only the forward corrective
+`202612060003_harden_conversational_rag_security.sql` migration. Configure the
+backend-only service-role key and an LLM provider as described in
+[docs/conversational-rag.md](docs/conversational-rag.md). The retrieval
+evaluation uses a synthetic multilingual dataset and loads the configured
+embedding model.
 
 ## Shared design tokens
 

@@ -1,28 +1,25 @@
 import { NextResponse } from "next/server";
-import { createServerSupabaseClient } from "../../../../lib/supabase/server";
+import { getVerifiedServerSession } from "../../../../lib/supabase/server";
 
 type RouteContext = { params: Promise<{ path?: string[] }> };
 
 async function proxyDocumentRequest(request: Request, context: RouteContext) {
-  let supabase;
+  let auth;
   try {
-    supabase = await createServerSupabaseClient();
+    auth = await getVerifiedServerSession();
   } catch {
     return NextResponse.json({ detail: "Authentication is not configured." }, { status: 503 });
   }
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) {
-    return NextResponse.json({ detail: "Authentication required." }, { status: 401 });
-  }
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session) {
-    return NextResponse.json({ detail: "Authentication required." }, { status: 401 });
+  if (!auth.user || !auth.accessToken) {
+    return NextResponse.json(
+      {
+        detail:
+          auth.status === 401
+            ? "Authentication required."
+            : "Authentication verification is temporarily unavailable.",
+      },
+      { status: auth.status },
+    );
   }
 
   const backendUrl = process.env.API_BASE_URL?.trim();
@@ -33,7 +30,7 @@ async function proxyDocumentRequest(request: Request, context: RouteContext) {
   const { path = [] } = await context.params;
   const endpoint = path.map((segment) => encodeURIComponent(segment)).join("/");
   const target = `${backendUrl.replace(/\/+$/, "")}/api/v1/documents${endpoint ? `/${endpoint}` : ""}`;
-  const headers = new Headers({ Authorization: `Bearer ${session.access_token}` });
+  const headers = new Headers({ Authorization: `Bearer ${auth.accessToken}` });
   let body: FormData | undefined;
 
   if (request.method === "POST") {
@@ -61,7 +58,12 @@ async function proxyDocumentRequest(request: Request, context: RouteContext) {
       .json()
       .catch(() => ({ detail: "Document request failed." }));
     return NextResponse.json(responseBody, { status: response.status });
-  } catch {
+  } catch (error) {
+    console.error("Document backend request failed.", {
+      method: request.method,
+      path: new URL(request.url).pathname,
+      error: error instanceof Error ? error.name : "UnknownError",
+    });
     return NextResponse.json(
       { detail: "Document service is temporarily unavailable." },
       { status: 502 },

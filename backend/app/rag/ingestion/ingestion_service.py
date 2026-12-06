@@ -7,7 +7,7 @@ from app.core.config import Settings
 from app.core.security import VerifiedUser
 from app.modules.documents.document_service import DocumentService
 from app.rag.chunking.chunker import chunk_pages
-from app.rag.embeddings.embedding_service import EmbeddingService
+from app.rag.embeddings.embedding_service import EmbeddingService, content_token_limit
 from app.rag.embeddings.model_manager import EmbeddingModelManager
 from app.rag.extraction.pdf_extractor import DocumentExtractionError, ExtractedPage, extract_pdf
 from app.rag.extraction.text_extractor import extract_text
@@ -44,11 +44,18 @@ class IngestionService:
             pages = clean_pages(pages)
             embedding_service = EmbeddingService(self._settings, self._model_manager)
             model = await run_in_threadpool(self._model_manager.get_model)
+            passage_token_limit = content_token_limit(model, "passage: ")
+            chunk_size_tokens = min(self._settings.chunk_size_tokens, passage_token_limit)
+            if self._settings.chunk_overlap_tokens >= chunk_size_tokens:
+                raise ValueError(
+                    "The configured chunk overlap must be smaller than the model's "
+                    "available passage token limit."
+                )
             chunks = await run_in_threadpool(
                 chunk_pages,
                 pages,
                 model.tokenizer,
-                chunk_size_tokens=self._settings.chunk_size_tokens,
+                chunk_size_tokens=chunk_size_tokens,
                 chunk_overlap_tokens=self._settings.chunk_overlap_tokens,
             )
             if not chunks:

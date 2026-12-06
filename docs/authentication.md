@@ -50,6 +50,10 @@ Set the following values:
 
 - `SUPABASE_URL`: project URL.
 - `SUPABASE_PUBLISHABLE_KEY`: publishable (or legacy anon) key.
+- `SUPABASE_SERVICE_ROLE_KEY`: legacy `service_role` JWT key, used only by the
+  backend append RPC after applying the conversational security correction.
+  Keep it only in `backend/.env` or the backend secret manager; never expose it
+  to web/mobile configuration, client bundles, or logs.
 - `SUPABASE_JWKS_URL`: project JWKS URL (`/auth/v1/.well-known/jwks.json`).
 - `SUPABASE_JWT_ISSUER`: project issuer (`<project-url>/auth/v1`).
 - `SUPABASE_JWT_AUDIENCE`: normally `authenticated`.
@@ -115,7 +119,8 @@ In **Authentication → Policies** or the SQL Editor, inspect `public.profiles`:
 
 The FastAPI profile service forwards the verified user's original Bearer token
 to Supabase PostgREST along with the publishable key. It never uses a service
-role or trusts a profile ID from the caller.
+role or trusts a profile ID from the caller. The service-role key is restricted
+to conversation append persistence and is not part of profile authentication.
 
 ## 6. Run and test the API
 

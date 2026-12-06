@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 from uuid import UUID
 
 import numpy as np
@@ -13,15 +14,33 @@ DOCUMENT_ID = UUID("85b8c2f0-98ee-4ed0-b3fa-137c297fe223")
 
 
 class FakeTokenizer:
-    def __call__(self, text: str, **_kwargs: object) -> dict[str, object]:
-        return {"offset_mapping": [(index, index + 1) for index in range(len(text))]}
+    model_max_length = 512
 
-    def encode(self, text: str, **_kwargs: object) -> list[int]:
-        return list(range(len(text)))
+    def __init__(self) -> None:
+        self.backend_tokenizer = self
+
+    def tokenize(self, text: str) -> list[str]:
+        if text.startswith("passage: "):
+            return ["passage-token-1", "passage-token-2", *text[9:]]
+        if text.startswith("query: "):
+            return ["query-token-1", "query-token-2", "query-token-3", *text[7:]]
+        return list(text)
+
+    def encode(self, text: str, *, add_special_tokens: bool = False) -> SimpleNamespace:
+        return SimpleNamespace(
+            ids=list(range(len(self.tokenize(text)))),
+            offsets=[(index, index + 1) for index in range(len(text))],
+        )
+
+    @staticmethod
+    def num_special_tokens_to_add(*, pair: bool) -> int:
+        assert pair is False
+        return 2
 
 
 class FakeModel:
     tokenizer = FakeTokenizer()
+    max_seq_length = 512
 
     @staticmethod
     def encode(texts: list[str], **_kwargs: object) -> np.ndarray:
@@ -74,6 +93,29 @@ def test_txt_ingestion_runs_processing_to_completion_without_fake_page():
     assert documents.chunks[0]["page_number"] is None
     assert documents.chunks[0]["metadata"] == {"page_numbers": []}
     assert documents.chunks[0]["user_id"] == USER.id
+
+
+def test_ingestion_caps_chunk_size_to_model_limit_and_prefix_overhead():
+    settings = Settings(CHUNK_SIZE_TOKENS=600, CHUNK_OVERLAP_TOKENS=80)
+    manager = EmbeddingModelManager(settings)
+    manager._model = FakeModel()
+    documents = FakeDocuments()
+    ingestion = IngestionService(settings, documents, manager)
+
+    asyncio.run(
+        ingestion.process_document(
+            USER,
+            "user-token",
+            DOCUMENT_ID,
+            "notes.txt",
+            "text/plain",
+            ("x" * 600).encode("utf-8"),
+        )
+    )
+
+    assert documents.transitions == ["processing", "completed"]
+    assert documents.chunks
+    assert all(int(chunk["token_count"]) <= 508 for chunk in documents.chunks)
 
 
 def test_invalid_document_transitions_to_failed_and_clears_chunks():

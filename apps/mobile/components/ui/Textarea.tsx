@@ -31,6 +31,7 @@ export function Textarea({
   onFocus,
   onBlur,
   editable,
+  style: inputStyle,
   ...textInputProps
 }: TextareaProps) {
   const [focused, setFocused] = useState(false);
@@ -61,6 +62,7 @@ export function Textarea({
         style={[
           styles.input,
           { minHeight: Math.max(112, numberOfLines * 24 + spacing.xl) },
+          inputStyle,
           focused && styles.focused,
           error && styles.invalid,
           unavailable && styles.disabled,

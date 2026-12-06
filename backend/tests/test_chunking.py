@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from app.rag.chunking.chunker import chunk_pages
@@ -5,11 +7,14 @@ from app.rag.extraction.pdf_extractor import ExtractedPage
 
 
 class CharacterTokenizer:
-    def __call__(self, text: str, **_kwargs: object) -> dict[str, object]:
-        return {"offset_mapping": [(index, index + 1) for index in range(len(text))]}
+    def __init__(self) -> None:
+        self.backend_tokenizer = self
 
-    def encode(self, text: str, **_kwargs: object) -> list[int]:
-        return list(range(len(text)))
+    def encode(self, text: str, *, add_special_tokens: bool = False) -> SimpleNamespace:
+        return SimpleNamespace(
+            ids=list(range(len(text))),
+            offsets=[(index, index + 1) for index in range(len(text))],
+        )
 
 
 def test_chunks_follow_token_size_and_overlap():

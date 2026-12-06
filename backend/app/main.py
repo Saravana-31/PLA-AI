@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.auth import router as auth_router
+from app.api.v1.conversations import router as conversations_router
 from app.api.v1.documents import router as documents_router
 from app.api.v1.health import router as health_router
 from app.api.v1.profile import router as profile_router
@@ -10,6 +11,8 @@ from app.core.security import JWKSCache
 from app.rag.embeddings.model_manager import EmbeddingModelManager
 from app.services.auth_service import AuthService
 from app.modules.documents.document_service import DocumentService
+from app.modules.conversations.conversation_service import ConversationService
+from app.rag.generation.providers import create_llm_provider
 from app.services.profile_service import ProfileService
 
 
@@ -31,6 +34,11 @@ def create_app(
     application.state.profile_service = profile_service or ProfileService(app_settings)
     application.state.document_service = DocumentService(app_settings)
     application.state.embedding_model_manager = EmbeddingModelManager(app_settings)
+    application.state.conversation_service = ConversationService(
+        app_settings,
+        application.state.embedding_model_manager,
+        create_llm_provider(app_settings),
+    )
 
     application.add_middleware(
         CORSMiddleware,
@@ -43,6 +51,7 @@ def create_app(
     application.include_router(auth_router, prefix="/api/v1/auth")
     application.include_router(profile_router, prefix="/api/v1/profile")
     application.include_router(documents_router, prefix="/api/v1/documents")
+    application.include_router(conversations_router, prefix="/api/v1/conversations")
     return application
 
 

@@ -1,11 +1,12 @@
-# Initial architecture
+# PLA-AI architecture
 
 PLA-AI is a pnpm workspace containing an Expo Android client, a Next.js web
 client, a shared TypeScript design-token package, and a FastAPI backend. Both
 clients have platform-appropriate application shells and Supabase email/password
-authentication. User profiles and private document knowledge storage are backed
-by Supabase PostgreSQL with Row Level Security. Conversational RAG and AI
-answer-generation functionality are not implemented.
+authentication. User profiles, private document knowledge, conversations, and
+messages are backed by Supabase PostgreSQL with Row Level Security. The backend
+provides multilingual semantic retrieval and provider-configurable grounded
+answer generation.
 
 ## Workspace dependencies
 
@@ -15,9 +16,11 @@ apps/mobile ──┐
 apps/web ─────┘
 apps/mobile ───────> Supabase Auth
 apps/web ──────────> Supabase Auth (SSR cookies)
-apps/{mobile,web} ─> FastAPI ─> Supabase PostgREST (user JWT)
+apps/{mobile,web} ─> FastAPI ─> Supabase PostgREST (verified user JWT)
                          ├────> Supabase private Storage (user JWT)
-                         └────> CPU Sentence Transformers model
+                         ├────> append_conversation_exchange (backend-only service_role)
+                         ├────> CPU Sentence Transformers model
+                         └────> Configured Groq or optional Ollama chat provider
 ```
 
 Both apps declare `@pla-ai/design-tokens` as a `workspace:*` dependency and
@@ -27,6 +30,8 @@ package source, while Next.js transpiles it through `transpilePackages`.
 The mobile app uses Expo Router and React Native. The web app uses the Next.js
 App Router and Tailwind CSS. TypeScript strictness is shared through the root
 `tsconfig.base.json`; application configs add framework-specific settings.
+Both assistant experiences use the same authenticated conversation APIs and
+render persisted source citations.
 
 ## Application shell and routes
 
@@ -44,8 +49,10 @@ playground at `/design-system` remains outside the workspace shell; the original
 token preview is available at `/design-foundation`.
 
 Both clients reuse their platform-specific Task 02 UI components and the shared
-design tokens. Assistant, Memory, and Productivity pages remain presentation-only.
-The Documents pages use authenticated upload, status, details, and delete APIs.
+design tokens. The Assistant provides authenticated conversations, semantic
+document search, and persisted source references. Memory and Productivity
+remain presentation-only. Documents uses authenticated upload, status, details,
+and delete APIs.
 
 ## Authentication and profile security
 
@@ -69,7 +76,17 @@ The ordered database migration under
 `infrastructure/database/migrations/` creates the user profile table, signup
 trigger, updated timestamp trigger, and owner-only RLS policies. It must be
 applied manually to each Supabase project. Local setup and verification steps
-are in `docs/authentication.md`.
+are in `docs/authentication.md`. The conversational migrations add owner-scoped
+conversation and message tables, an invoker-security vector search function,
+and an atomic message-pair RPC. The forward corrective migration revokes
+authenticated direct message insertion and restricts the `SECURITY INVOKER`
+append RPC to `service_role`; it is owned by `postgres`, has an empty
+`search_path`, and checks that the explicitly supplied owner matches the locked
+conversation row before writing. FastAPI derives that owner ID only from its
+verified user JWT. Its separate service-role credential is constrained in the
+backend REST client to this RPC alone and is never sent to either client.
+Search, reads, and document access remain user-token/RLS scoped. Deleting a
+conversation cascades to messages only; it does not touch uploaded documents.
 
 ## Document ingestion
 
@@ -84,9 +101,21 @@ Cleaned text is chunked with the `intfloat/multilingual-e5-small` tokenizer
 (500-token target, 80-token overlap by default). A lazy per-process CPU model
 manager loads the embedding model once and generates normalized 384-dimensional
 `passage: ` embeddings in bounded batches. Chunk rows store primary and spanning
-page metadata and use an HNSW cosine index for a later retrieval milestone.
-The queue is not durable: process restarts can interrupt an ingestion job.
-Setup and limitations are documented in `docs/document-ingestion.md`.
+page metadata and use an HNSW cosine index. Queries reuse the singleton
+embedding model with the `query: ` prefix and invoke database-side cosine
+search. Search is restricted to completed documents owned by the authenticated
+user and has configurable top-K and similarity thresholds.
+
+The conversation service builds a token-limited, Unicode-preserving context
+with internal source IDs, instructs the selected LLM to treat document content
+as untrusted data, validates structured responses, and rejects unknown
+citations. Groq is the initial hosted provider; Ollama is optional. Provider
+model names and credentials are configured only on the backend. Conversation
+exchanges are persisted atomically by the trusted backend RPC; RLS remains
+enabled, and the service-role key is never sent to either client. See
+`docs/conversational-rag.md` for provider setup, corrective migration steps,
+evaluation, and verification. The ingestion queue remains in-process and is
+not durable.
 
 ## Adding design tokens
 

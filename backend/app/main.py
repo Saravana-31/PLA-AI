@@ -2,11 +2,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.auth import router as auth_router
+from app.api.v1.documents import router as documents_router
 from app.api.v1.health import router as health_router
 from app.api.v1.profile import router as profile_router
 from app.core.config import Settings, get_settings
 from app.core.security import JWKSCache
+from app.rag.embeddings.model_manager import EmbeddingModelManager
 from app.services.auth_service import AuthService
+from app.modules.documents.document_service import DocumentService
 from app.services.profile_service import ProfileService
 
 
@@ -19,24 +22,27 @@ def create_app(
     app_settings = settings or get_settings()
     application = FastAPI(
         title="PLA-AI API",
-        description="Authentication identity and secure profile API.",
+        description="Authenticated identity, secure profiles, and private document ingestion API.",
         version="0.1.0",
     )
     application.state.settings = app_settings
     application.state.jwks_cache = jwks_cache or JWKSCache(app_settings)
     application.state.auth_service = AuthService(app_settings)
     application.state.profile_service = profile_service or ProfileService(app_settings)
+    application.state.document_service = DocumentService(app_settings)
+    application.state.embedding_model_manager = EmbeddingModelManager(app_settings)
 
     application.add_middleware(
         CORSMiddleware,
         allow_origins=list(app_settings.cors_allowed_origins),
         allow_credentials=True,
-        allow_methods=["GET", "PATCH", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "apikey"],
     )
     application.include_router(health_router, prefix="/api/v1")
     application.include_router(auth_router, prefix="/api/v1/auth")
     application.include_router(profile_router, prefix="/api/v1/profile")
+    application.include_router(documents_router, prefix="/api/v1/documents")
     return application
 
 

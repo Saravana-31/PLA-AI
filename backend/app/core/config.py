@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import AnyHttpUrl, Field
+from pydantic import AnyHttpUrl, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +30,37 @@ class Settings(BaseSettings):
     )
     jwks_cache_seconds: int = Field(default=3600, ge=60, le=86400)
     http_timeout_seconds: float = Field(default=5, gt=0, le=30)
+    storage_timeout_seconds: float = Field(
+        default=120,
+        gt=0,
+        le=300,
+        validation_alias="STORAGE_TIMEOUT_SECONDS",
+    )
+    document_storage_bucket: str = Field(
+        default="personal-documents",
+        validation_alias="DOCUMENT_STORAGE_BUCKET",
+    )
+    max_upload_size_bytes: int = Field(
+        default=15 * 1024 * 1024,
+        ge=1,
+        validation_alias="MAX_UPLOAD_SIZE_BYTES",
+    )
+    embedding_model_name: str = Field(
+        default="intfloat/multilingual-e5-small",
+        validation_alias="EMBEDDING_MODEL_NAME",
+    )
+    embedding_dimensions: int = Field(default=384, ge=1, validation_alias="EMBEDDING_DIMENSIONS")
+    chunk_size_tokens: int = Field(default=500, ge=1, validation_alias="CHUNK_SIZE_TOKENS")
+    chunk_overlap_tokens: int = Field(default=80, ge=0, validation_alias="CHUNK_OVERLAP_TOKENS")
+    embedding_batch_size: int = Field(default=16, ge=1, validation_alias="EMBEDDING_BATCH_SIZE")
+
+    @model_validator(mode="after")
+    def validate_document_pipeline_settings(self) -> "Settings":
+        if self.chunk_overlap_tokens >= self.chunk_size_tokens:
+            raise ValueError("Chunk overlap must be smaller than chunk size.")
+        if self.embedding_dimensions != 384:
+            raise ValueError("The configured document migration requires 384-dimensional embeddings.")
+        return self
 
     @property
     def cors_allowed_origins(self) -> Sequence[str]:

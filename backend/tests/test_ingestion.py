@@ -1,0 +1,98 @@
+import asyncio
+from uuid import UUID
+
+import numpy as np
+
+from app.core.config import Settings
+from app.core.security import VerifiedUser
+from app.rag.embeddings.model_manager import EmbeddingModelManager
+from app.rag.ingestion.ingestion_service import IngestionService
+
+USER = VerifiedUser(id="f1b8c2f0-98ee-4ed0-b3fa-137c297fe223")
+DOCUMENT_ID = UUID("85b8c2f0-98ee-4ed0-b3fa-137c297fe223")
+
+
+class FakeTokenizer:
+    def __call__(self, text: str, **_kwargs: object) -> dict[str, object]:
+        return {"offset_mapping": [(index, index + 1) for index in range(len(text))]}
+
+    def encode(self, text: str, **_kwargs: object) -> list[int]:
+        return list(range(len(text)))
+
+
+class FakeModel:
+    tokenizer = FakeTokenizer()
+
+    @staticmethod
+    def encode(texts: list[str], **_kwargs: object) -> np.ndarray:
+        return np.ones((len(texts), 384), dtype=np.float32)
+
+
+class FakeDocuments:
+    def __init__(self) -> None:
+        self.transitions: list[str] = []
+        self.chunks: list[dict[str, object]] = []
+        self.total_pages: int | None = None
+
+    async def set_processing(self, *_args) -> None:
+        self.transitions.append("processing")
+
+    async def replace_chunks(self, _user, _token, _document_id, chunks) -> None:
+        self.chunks = chunks
+
+    async def complete_document(
+        self, _user, _token, _document_id, *, total_pages, total_chunks
+    ) -> None:
+        self.transitions.append("completed")
+        self.total_pages = total_pages
+        assert total_chunks == len(self.chunks)
+
+    async def fail_document(self, *_args) -> None:
+        self.transitions.append("failed")
+
+
+def test_txt_ingestion_runs_processing_to_completion_without_fake_page():
+    settings = Settings(CHUNK_SIZE_TOKENS=500, CHUNK_OVERLAP_TOKENS=80)
+    manager = EmbeddingModelManager(settings)
+    manager._model = FakeModel()
+    documents = FakeDocuments()
+    ingestion = IngestionService(settings, documents, manager)
+
+    asyncio.run(
+        ingestion.process_document(
+            USER,
+            "user-token",
+            DOCUMENT_ID,
+            "notes.txt",
+            "text/plain",
+            "தமிழ் knowledge notes".encode("utf-8"),
+        )
+    )
+
+    assert documents.transitions == ["processing", "completed"]
+    assert documents.total_pages is None
+    assert documents.chunks[0]["page_number"] is None
+    assert documents.chunks[0]["metadata"] == {"page_numbers": []}
+    assert documents.chunks[0]["user_id"] == USER.id
+
+
+def test_invalid_document_transitions_to_failed_and_clears_chunks():
+    settings = Settings()
+    manager = EmbeddingModelManager(settings)
+    manager._model = FakeModel()
+    documents = FakeDocuments()
+    ingestion = IngestionService(settings, documents, manager)
+
+    asyncio.run(
+        ingestion.process_document(
+            USER,
+            "user-token",
+            DOCUMENT_ID,
+            "bad.txt",
+            "text/plain",
+            b"\xff",
+        )
+    )
+
+    assert documents.transitions == ["processing", "failed"]
+    assert documents.chunks == []

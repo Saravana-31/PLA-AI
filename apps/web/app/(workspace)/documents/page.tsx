@@ -1,14 +1,28 @@
 import { Files } from "lucide-react";
-import { colors } from "@pla-ai/design-tokens";
-import { FeaturePlaceholder } from "../../../components/layout/FeaturePlaceholder";
+import { colors, spacing, typography } from "@pla-ai/design-tokens";
+import { DocumentLibrary } from "../../../components/documents/DocumentLibrary";
 
 export default function DocumentsPage() {
   return (
-    <FeaturePlaceholder
-      description="Document upload, indexing, and retrieval will be implemented in a later milestone."
-      emptyDescription="There are no documents here because document handling is not available yet."
-      emptyTitle="Documents are planned"
-      icon={<Files aria-hidden="true" color={colors.primary} size={28} />}
-    />
+    <div className="space-y-5">
+      <header className="space-y-2">
+        <div className="flex items-center gap-2">
+          <Files aria-hidden="true" color={colors.primary} size={22} />
+          <h1
+            style={{
+              color: colors.text,
+              fontSize: typography.heading2.fontSize,
+              fontWeight: typography.heading2.fontWeight,
+            }}
+          >
+            Documents
+          </h1>
+        </div>
+        <p style={{ color: colors.muted, paddingBottom: spacing.xs }}>
+          Upload private PDF and TXT files to build your personal knowledge base.
+        </p>
+      </header>
+      <DocumentLibrary />
+    </div>
   );
 }

@@ -3,8 +3,9 @@
 PLA-AI (Personal Life Intelligence Assistant) is a personal intelligence
 platform. This repository contains a pnpm monorepo, shared design tokens,
 platform-specific UI component libraries, responsive Android and web application
-shells, and an initial FastAPI/Supabase authentication and profile foundation.
-RAG and product features remain out of scope.
+shells, a FastAPI/Supabase authentication and profile foundation, and a private
+PDF/TXT ingestion pipeline with multilingual embeddings. Conversational RAG and
+other product features remain out of scope.
 
 ## Technology stack
 
@@ -13,7 +14,10 @@ RAG and product features remain out of scope.
 - Next.js App Router, React, TypeScript, and Tailwind CSS for web
 - `@pla-ai/design-tokens` for shared TypeScript design values
 - FastAPI, Pydantic, PyJWT, and HTTPX for the backend API
-- Supabase Auth/PostgreSQL with Row Level Security for authentication and profiles
+- PyMuPDF and Sentence Transformers (`intfloat/multilingual-e5-small`) for
+  document extraction and CPU embeddings; pgvector for vector storage
+- Supabase Auth/PostgreSQL with Row Level Security for authentication, profiles,
+  and personal documents
 - Expo SecureStore on mobile and Supabase SSR cookies on web
 - ESLint and Prettier
 
@@ -23,23 +27,24 @@ RAG and product features remain out of scope.
 apps/
   mobile/                 Expo Android app, navigation, UI components, and playgrounds
   web/                    Next.js app shell, routes, UI components, and playgrounds
-backend/                  FastAPI API, JWT validation, and profile service
+backend/                  FastAPI API, JWT/profile services, and PDF/TXT ingestion
 packages/
   design-tokens/          Shared colors, typography, spacing, and radius
 infrastructure/
-  database/migrations/    Supabase SQL migrations
+  database/migrations/    Supabase profile and document/RLS/pgvector migrations
 docs/
   architecture.md         Workspace and application-shell architecture
   design-system.md        Component and icon usage guidance
   authentication.md       Supabase setup, migration, and manual test instructions
+  document-ingestion.md   Document ingestion setup, processing, and verification
 ```
 
 ## Application routes
 
 Both apps provide Home, Assistant, Memory, Documents, Productivity, Settings,
-and Profile navigation. Assistant, Memory, Documents, and Productivity are
-clearly marked as planned features; backend APIs cover authentication identity
-and profiles only. The existing component showcase remains at `/design-system`,
+and Profile navigation. Assistant, Memory, and Productivity remain planned
+features. Documents supports authenticated PDF/TXT upload, status, details, and
+deletion. The existing component showcase remains at `/design-system`,
 and the original token preview is available at `/design-foundation`.
 
 - Android: four Expo Router bottom tabs; Productivity, Settings, and Profile
@@ -47,8 +52,9 @@ and the original token preview is available at `/design-foundation`.
 - Web: responsive sidebar, collapsible desktop navigation, mobile navigation
   drawer, and profile menu.
 - Login and registration routes: `/login` and `/register`.
-- Backend: `/api/v1/health`, `/api/v1/auth/me`, `/api/v1/auth/validate`, and
-  `/api/v1/profile` (GET/PATCH).
+- Backend: `/api/v1/health`, `/api/v1/auth/me`, `/api/v1/auth/validate`,
+  `/api/v1/profile` (GET/PATCH), and `/api/v1/documents` upload/list/detail/
+  status/delete endpoints.
 
 ## Prerequisites
 
@@ -95,7 +101,9 @@ Run backend tests with `pnpm test:backend` while the virtual environment is
 active. Configure Supabase and apply the SQL migration before testing real
 authentication or profile access. See [docs/authentication.md](docs/authentication.md)
 for setup, environment values, SQL migration instructions, and manual client
-testing.
+testing. Apply both migrations before using Documents; see
+[docs/document-ingestion.md](docs/document-ingestion.md) for private bucket and
+RLS setup, model configuration, and manual ingestion checks.
 
 ## Shared design tokens
 

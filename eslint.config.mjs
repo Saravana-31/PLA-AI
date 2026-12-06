@@ -8,6 +8,7 @@ export default tseslint.config(
       "**/.next/**",
       "**/dist/**",
       "**/node_modules/**",
+      "**/.venv/**",
       "**/expo-env.d.ts",
       "**/next-env.d.ts",
     ],

@@ -244,6 +244,28 @@ class LanguageProvider:
         )
 
 
+class QueryReformulationProvider:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    async def complete(self, system_prompt: str, user_prompt: str) -> str:
+        self.prompts.append(user_prompt)
+        if "Rewrite a follow-up question" in system_prompt:
+            return json.dumps(
+                {
+                    "needs_reformulation": True,
+                    "query": "Accenture interview process dataset",
+                }
+            )
+        return json.dumps(
+            {
+                "answer": "The dataset is not described in the available sources.",
+                "sufficient_evidence": False,
+                "source_ids": [],
+            }
+        )
+
+
 @pytest.mark.anyio
 async def test_retry_returns_persisted_exchange_without_retrieval_or_provider_call():
     rest = FakeRest()
@@ -462,3 +484,32 @@ async def test_language_command_restates_latest_grounded_answer_in_requested_lan
     assert assistant_message.content == "ಮೌಲ್ಯಮಾಪನದಲ್ಲಿ ತಾಂತ್ರಿಕ ಪ್ರಶ್ನೆಗಳಿವೆ."
     assert len(sources) == 1
     assert retrieval_metadata.sufficient_evidence is True
+
+
+@pytest.mark.anyio
+async def test_followup_reformulation_uses_history_but_preserves_original_question():
+    rest = GroundedHistoryRest()
+    provider = QueryReformulationProvider()
+    retrieval = FixedRetrieval()
+    service = ConversationService(
+        Settings(QUERY_REFORMULATION_ENABLED=True),
+        FakeModelManager(),
+        provider,
+        rest,
+        service_role_client=rest,
+    )
+    service._retrieval = retrieval
+
+    user_message, _assistant_message, _sources, _metadata = await service.send_message(
+        VerifiedUser(id=USER_ID),
+        "caller-token",
+        CONVERSATION_ID,
+        UUID("f5b8c2f0-98ee-4ed0-b3fa-137c297fe223"),
+        "What about its dataset?",
+    )
+
+    assert retrieval.queries == ["Accenture interview process dataset"]
+    answer_payload = json.loads(provider.prompts[-1])
+    assert answer_payload["question"] == "What about its dataset?"
+    assert user_message.content == "What about its dataset?"
+    assert rest.trusted_calls[-1]["json"]["p_user_content"] == "What about its dataset?"

@@ -44,8 +44,8 @@ docs/
 
 Both apps provide Home, Assistant, Memory, Documents, Productivity, Settings,
 and Profile navigation. Memory and Productivity remain planned features. The
-Assistant supports authenticated conversations with semantic retrieval and
-source citations. Documents supports authenticated PDF/TXT upload, status,
+Assistant supports authenticated conversations with semantic retrieval,
+optional hybrid retrieval, and source citations. Documents supports authenticated PDF/TXT upload, status,
 details, and deletion. The existing component showcase remains at
 `/design-system`, and the original token preview is available at
 `/design-foundation`.
@@ -93,15 +93,15 @@ available.
 
 ## Run the backend
 
-Create and activate `backend/.venv`, install `backend/requirements.txt`, and
-copy `backend/.env.example` to `backend/.env`, then run:
+Create `backend/.venv`, install `backend/requirements.txt` into it, and copy
+`backend/.env.example` to `backend/.env`, then run:
 
 ```sh
 pnpm dev:backend
 ```
 
-Run backend tests with `pnpm test:backend` while the virtual environment is
-active. Configure Supabase and apply the SQL migrations before testing real
+The root backend start and test commands explicitly use `backend/.venv`, so
+activating it is optional. Configure Supabase and apply the SQL migrations before testing real
 authentication, document, or conversation access. See
 [docs/authentication.md](docs/authentication.md) for auth setup and
 [docs/document-ingestion.md](docs/document-ingestion.md) for private document
@@ -111,7 +111,10 @@ conversational migrations applied; apply only the forward corrective
 backend-only service-role key and an LLM provider as described in
 [docs/conversational-rag.md](docs/conversational-rag.md). The retrieval
 evaluation uses a synthetic multilingual dataset and loads the configured
-embedding model.
+embedding model. Task 07 adds optional PostgreSQL keyword retrieval with RRF,
+metadata filters, configurable conversation-aware query reformulation, and
+opt-in CPU cross-encoder reranking. Review and apply the new
+`202612080001_hybrid_retrieval.sql` migration before enabling hybrid modes.
 
 ## Shared design tokens
 

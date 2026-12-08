@@ -78,15 +78,25 @@ async def send_message(
     authenticated: AuthenticatedRequest = Depends(get_authenticated_request),
 ) -> SendMessageResponse:
     try:
-        user_message, message, sources, retrieval = (
-            await request.app.state.conversation_service.send_message(
+        service = request.app.state.conversation_service
+        if payload.filters is None:
+            result = await service.send_message(
                 authenticated.user,
                 authenticated.access_token,
                 conversation_id,
                 payload.request_id,
                 payload.content,
             )
-        )
+        else:
+            result = await service.send_message(
+                authenticated.user,
+                authenticated.access_token,
+                conversation_id,
+                payload.request_id,
+                payload.content,
+                filters=payload.filters,
+            )
+        user_message, message, sources, retrieval = result
     except ConversationServiceError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
     return SendMessageResponse(

@@ -15,6 +15,7 @@ from app.rag.generation.answer_service import (
     GeneratedAnswer,
 )
 from app.rag.generation.providers import ChatCompletionProvider
+from app.rag.retrieval.query_reformulation import QueryReformulationService
 from app.rag.retrieval.retrieval_service import (
     RetrievedChunk,
     RetrievalError,
@@ -25,6 +26,7 @@ from app.schemas.conversation import (
     ConversationDetailResponse,
     ConversationSummary,
     RetrievalMetadata,
+    RetrievalFilters,
     SourceReference,
 )
 from app.services.supabase_rest import (
@@ -65,8 +67,14 @@ class ConversationService:
         self._rest = rest or SupabaseRestService(settings)
         self._service_role_client = service_role_client or SupabaseServiceRoleClient(settings)
         self._retrieval = RetrievalService(settings, model_manager, self._rest)
-        self._context = ContextAssemblyService(settings.rag_max_context_tokens)
+        self._context = ContextAssemblyService(
+            settings.rag_max_context_tokens,
+            settings.rag_max_context_chunks,
+            settings.rag_max_chunks_per_document,
+            settings.rag_near_duplicate_threshold,
+        )
         self._answers = AnswerGenerationService(provider)
+        self._query_reformulation = QueryReformulationService(provider)
 
     async def create_conversation(
         self,
@@ -169,6 +177,7 @@ class ConversationService:
         conversation_id: UUID,
         request_id: UUID,
         content: str,
+        filters: RetrievalFilters | None = None,
     ) -> tuple[ChatMessageResponse, ChatMessageResponse, list[SourceReference], RetrievalMetadata]:
         if len(content) > self._settings.max_chat_message_chars:
             raise ConversationServiceError(
@@ -228,8 +237,16 @@ class ConversationService:
                         {"role": "assistant", "content": previous_answer.content},
                     ],
                     response_language=requested_language,
+                    filters=filters,
                 )
         else:
+            bounded_history = self._bounded_history(history, 6000)
+            retrieval_query = content
+            if self._settings.query_reformulation_enabled:
+                retrieval_query = await self._query_reformulation.reformulate(
+                    content,
+                    bounded_history,
+                )
             (
                 chunks,
                 answer,
@@ -238,9 +255,10 @@ class ConversationService:
             ) = await self._retrieve_and_generate(
                 user,
                 access_token,
-                retrieval_query=self._retrieval_query(content, history),
+                retrieval_query=retrieval_query,
                 question=content,
-                history=self._bounded_history(history, 6000),
+                history=bounded_history,
+                filters=filters,
             )
 
         source_references = [
@@ -305,9 +323,18 @@ class ConversationService:
         question: str,
         history: list[dict[str, str]],
         response_language: str | None = None,
+        filters: RetrievalFilters | None = None,
     ) -> tuple[list[RetrievedChunk], GeneratedAnswer, list[ContextSource], int]:
         try:
-            chunks = await self._retrieval.retrieve(user, access_token, retrieval_query)
+            if filters is None:
+                chunks = await self._retrieval.retrieve(user, access_token, retrieval_query)
+            else:
+                chunks = await self._retrieval.retrieve(
+                    user,
+                    access_token,
+                    retrieval_query,
+                    filters=filters,
+                )
         except RetrievalError as error:
             raise ConversationServiceError(str(error), error.status_code) from error
 
@@ -443,19 +470,6 @@ class ConversationService:
             if error.status_code == 403:
                 message = "Trusted conversation persistence was denied by Supabase."
             raise ConversationServiceError(message, error.status_code) from error
-
-    @staticmethod
-    def _retrieval_query(content: str, history: list[ChatMessageResponse]) -> str:
-        previous_questions = [
-            message.content[-1000:]
-            for message in history
-            if message.role == "user"
-        ][-2:]
-        if not previous_questions:
-            return content
-        return "Current question: " + content + "\nRecent user questions: " + "\n".join(
-            previous_questions
-        )
 
     @staticmethod
     def _normalize_command(value: str) -> str:

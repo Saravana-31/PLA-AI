@@ -2,6 +2,10 @@ import { createServerClient } from "@supabase/ssr";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { getSupabasePublicConfig } from "./lib/supabase/config";
+import {
+  getSafeAuthErrorDetails,
+  isRejectedSupabaseCredential,
+} from "./lib/supabase/session";
 
 const protectedRoutes = [
   "/",
@@ -69,12 +73,13 @@ export async function proxy(request: NextRequest) {
     error,
   } = await supabase.auth.getUser();
   if (error) {
-    if (error.code === "refresh_token_not_found") {
+    const details = getSafeAuthErrorDetails(error);
+    if (isRejectedSupabaseCredential(error)) {
+      console.warn("Supabase session was rejected in proxy.", details);
       const { error: clearError } = await supabase.auth.signOut({ scope: "local" });
       if (clearError) {
         console.error("Could not clear the invalid Supabase session in proxy.", {
-          code: clearError.code,
-          status: clearError.status,
+          ...getSafeAuthErrorDetails(clearError),
         });
         return NextResponse.json(
           { detail: "Authentication could not be completed." },
@@ -82,10 +87,7 @@ export async function proxy(request: NextRequest) {
         );
       }
     } else {
-      console.error("Supabase session verification failed in proxy.", {
-        code: error.code,
-        status: error.status,
-      });
+      console.error("Supabase session verification failed in proxy.", details);
       return NextResponse.json(
         { detail: "Authentication verification is temporarily unavailable." },
         { status: 503 },

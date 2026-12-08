@@ -9,6 +9,7 @@ from app.schemas.conversation import (
     ConversationSummary,
     MessageMetadata,
     RetrievalMetadata,
+    RetrievalFilters,
     SourceReference,
 )
 from tests.conftest import create_token
@@ -53,12 +54,13 @@ class FakeConversationService:
         self.user_id: str | None = None
         self.access_token: str | None = None
         self.deleted_id: UUID | None = None
+        self.filters: RetrievalFilters | None = None
 
     def _record(self, user, access_token):
         self.user_id = user.id
         self.access_token = access_token
 
-    async def create_conversation(self, user, access_token, title=None):
+    async def create_conversation(self, user, access_token, title=None, conversation_id=None):
         self._record(user, access_token)
         return conversation()
 
@@ -72,8 +74,17 @@ class FakeConversationService:
             return None
         return ConversationDetailResponse(**conversation().model_dump(), messages=[])
 
-    async def send_message(self, user, access_token, conversation_id, request_id, content):
+    async def send_message(
+        self,
+        user,
+        access_token,
+        conversation_id,
+        request_id,
+        content,
+        filters=None,
+    ):
         self._record(user, access_token)
+        self.filters = filters
         user_message = chat_message("user", content)
         source = SourceReference(
             source_id="source_1",
@@ -172,6 +183,57 @@ def test_message_body_rejects_role_owner_and_blank_content(authenticated_convers
     response = client.post(
         f"/api/v1/conversations/{CONVERSATION_ID}/messages",
         json=payload,
+    )
+
+    assert response.status_code == 422
+
+
+def test_message_filters_are_optional_validated_and_forwarded(authenticated_conversations):
+    client, service = authenticated_conversations
+
+    response = client.post(
+        f"/api/v1/conversations/{CONVERSATION_ID}/messages",
+        json={
+            "request_id": str(REQUEST_ID),
+            "content": "Search the PDF",
+            "filters": {
+                "document_ids": [str(SOURCE_ID)],
+                "mime_type": "application/pdf",
+                "created_after": "2026-01-01T00:00:00+00:00",
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert service.filters is not None
+    assert service.filters.document_ids == [SOURCE_ID]
+    assert service.filters.mime_type == "application/pdf"
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"user_id": OTHER_USER_ID},
+        {"created_after": "2026-01-01T00:00:00"},
+        {
+            "created_after": "2026-02-01T00:00:00+00:00",
+            "created_before": "2026-01-01T00:00:00+00:00",
+        },
+    ],
+)
+def test_message_filters_reject_owner_overrides_and_invalid_dates(
+    authenticated_conversations,
+    filters,
+):
+    client, _service = authenticated_conversations
+
+    response = client.post(
+        f"/api/v1/conversations/{CONVERSATION_ID}/messages",
+        json={
+            "request_id": str(REQUEST_ID),
+            "content": "Search the PDF",
+            "filters": filters,
+        },
     )
 
     assert response.status_code == 422

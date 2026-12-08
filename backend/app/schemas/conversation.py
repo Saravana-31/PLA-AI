@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ConversationCreate(BaseModel):
@@ -20,11 +20,45 @@ class ConversationCreate(BaseModel):
         return cleaned or None
 
 
+class RetrievalFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_ids: list[UUID] | None = Field(default=None, max_length=20)
+    mime_type: Literal["application/pdf", "text/plain"] | None = None
+    created_after: datetime | None = None
+    created_before: datetime | None = None
+
+    @field_validator("created_after", "created_before")
+    @classmethod
+    def require_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.utcoffset() is None:
+            raise ValueError("Retrieval date filters must include a timezone.")
+        return value
+
+    @field_validator("document_ids")
+    @classmethod
+    def require_unique_document_ids(cls, value: list[UUID] | None) -> list[UUID] | None:
+        if value is not None and len(value) != len(set(value)):
+            raise ValueError("Document filters must not contain duplicate IDs.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> "RetrievalFilters":
+        if (
+            self.created_after is not None
+            and self.created_before is not None
+            and self.created_after > self.created_before
+        ):
+            raise ValueError("The retrieval start date must not be after the end date.")
+        return self
+
+
 class MessageCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     request_id: UUID
     content: str = Field(min_length=1, max_length=8000)
+    filters: RetrievalFilters | None = None
 
     @field_validator("content")
     @classmethod

@@ -151,7 +151,11 @@ async def _verify_legacy_hs256(token: str, settings: Settings) -> VerifiedUser:
     except httpx.HTTPError as error:
         raise JWKSUnavailableError("Supabase Auth could not verify the bearer token.") from error
 
-    if response.status_code in {status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN}:
+    if response.status_code in {
+        status.HTTP_400_BAD_REQUEST,
+        status.HTTP_401_UNAUTHORIZED,
+        status.HTTP_403_FORBIDDEN,
+    }:
         raise TokenVerificationError("Bearer token verification failed.")
     if response.is_error:
         raise JWKSUnavailableError("Supabase Auth could not verify the bearer token.")

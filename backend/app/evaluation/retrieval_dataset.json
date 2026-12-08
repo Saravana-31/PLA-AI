@@ -4,38 +4,56 @@
   "passages": [
     {
       "id": "pla_purpose_en",
+      "document_id": "pla-overview",
+      "mime_type": "text/plain",
       "content": "PLA-AI is a personal intelligence assistant that helps an individual organize, search, and understand their own knowledge and documents."
     },
     {
       "id": "embeddings_en",
-      "content": "The ingestion pipeline represents each document passage as a normalized 384-dimensional multilingual E5 vector. Search embeds the question and compares vectors with cosine similarity."
+      "document_id": "technical-notes",
+      "mime_type": "application/pdf",
+      "content": "The ingestion pipeline represents each document passage as a normalized 384-dimensional intfloat/multilingual-e5-small vector. Search embeds the question and compares vectors with cosine similarity."
     },
     {
       "id": "private_storage_en",
+      "document_id": "security-guide",
+      "mime_type": "application/pdf",
       "content": "Uploaded files are stored in a private Supabase Storage bucket. Row Level Security restricts document rows and file access to the authenticated owner."
     },
     {
       "id": "tamil_memory",
+      "document_id": "tamil-notes",
+      "mime_type": "text/plain",
       "content": "தனிப்பட்ட நினைவுகள் மற்றும் ஆவணங்களை பாதுகாப்பாக சேமித்து, தேவையான தகவல்களை பின்னர் தேடிக் கண்டுபிடிக்க PLA-AI உதவுகிறது."
     },
     {
       "id": "mixed_ingestion",
+      "document_id": "technical-notes",
+      "mime_type": "application/pdf",
       "content": "PDF மற்றும் TXT files-இல் இருந்து text extract செய்து, ஒவ்வொரு passage-க்கும் multilingual embeddings உருவாக்கப்படும்."
     },
     {
       "id": "pages_ingestion",
+      "document_id": "technical-notes",
+      "mime_type": "application/pdf",
       "content": "PDF extraction records the source page for each extracted passage. Chunks that span page boundaries retain the page numbers needed for source citations."
     },
     {
       "id": "pages_citation",
+      "document_id": "technical-notes",
+      "mime_type": "application/pdf",
       "content": "Assistant citations identify the source document and the relevant page or pages. The assistant should not invent a page number when source metadata is missing."
     },
     {
       "id": "account_security",
+      "document_id": "security-guide",
+      "mime_type": "application/pdf",
       "content": "FastAPI verifies the Supabase access token and forwards the authenticated user's token to PostgreSQL. Database Row Level Security prevents one account from retrieving another account's records."
     },
     {
       "id": "unrelated_cooking",
+      "document_id": "cooking-notes",
+      "mime_type": "text/plain",
       "content": "A simple dosa batter uses rice and urad dal, soaked and ground before fermentation. Cook the batter on a hot pan."
     }
   ],
@@ -51,6 +69,16 @@
       "expected_sources": ["embeddings_en", "mixed_ingestion"]
     },
     {
+      "id": "exact_model_identifier",
+      "question": "Which embedding model is configured for 384-dimensional vectors?",
+      "expected_sources": ["embeddings_en"]
+    },
+    {
+      "id": "exact_security_keywords",
+      "question": "How do JWT and RLS prevent cross-user data access?",
+      "expected_sources": ["account_security", "private_storage_en"]
+    },
+    {
       "id": "tamil",
       "question": "தனிப்பட்ட நினைவுகளை PLA-AI எவ்வாறு உதவுகிறது?",
       "expected_sources": ["tamil_memory"]
@@ -63,6 +91,21 @@
     {
       "id": "multiple_pages",
       "question": "How are page references preserved for chunks and citations?",
+      "expected_sources": ["pages_ingestion", "pages_citation"]
+    },
+    {
+      "id": "filtered_pdf_search",
+      "question": "How does PDF extraction preserve page numbers?",
+      "filters": {
+        "document_ids": ["technical-notes"],
+        "mime_type": "application/pdf"
+      },
+      "expected_sources": ["pages_ingestion", "pages_citation"]
+    },
+    {
+      "id": "ambiguous_follow_up",
+      "previous_question": "How are page references preserved for chunks and citations?",
+      "question": "And what about multiple pages?",
       "expected_sources": ["pages_ingestion", "pages_citation"]
     },
     {

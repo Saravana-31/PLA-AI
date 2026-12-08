@@ -49,8 +49,8 @@ playground at `/design-system` remains outside the workspace shell; the original
 token preview is available at `/design-foundation`.
 
 Both clients reuse their platform-specific Task 02 UI components and the shared
-design tokens. The Assistant provides authenticated conversations, semantic
-document search, and persisted source references. Memory and Productivity
+design tokens. The Assistant provides authenticated conversations, configurable
+semantic or hybrid document search, and persisted source references. Memory and Productivity
 remain presentation-only. Documents uses authenticated upload, status, details,
 and delete APIs.
 
@@ -104,10 +104,22 @@ manager loads the embedding model once and generates normalized 384-dimensional
 page metadata and use an HNSW cosine index. Queries reuse the singleton
 embedding model with the `query: ` prefix and invoke database-side cosine
 search. Search is restricted to completed documents owned by the authenticated
-user and has configurable top-K and similarity thresholds.
+user and has configurable top-K and similarity thresholds. The forward-only
+Task 07 migration adds a `simple`-configuration PostgreSQL `tsvector` GIN index,
+owner-scoped keyword and filtered semantic RPCs. `simple` preserves normalized
+Unicode tokens without English stemming; it is not Tamil linguistic analysis.
+The backend combines independently ranked semantic and keyword candidates with
+RRF and may optionally rerank a bounded candidate set with a lazily loaded,
+CPU-only multilingual cross-encoder. Metadata filters are limited to existing
+document IDs, MIME types, and creation timestamps; database ownership checks
+remain independent of user-supplied filters.
 
-The conversation service builds a token-limited, Unicode-preserving context
-with internal source IDs, instructs the selected LLM to treat document content
+Conversation follow-ups may optionally be reformulated by the configured LLM;
+the original user text remains in conversation history and provider failures
+fall back to the original query. The conversation service builds a token-limited,
+Unicode-preserving context with exact/near-duplicate suppression, per-document
+limits, and ranked round-robin coverage, with internal source IDs. It instructs
+the selected LLM to treat document content
 as untrusted data, validates structured responses, and rejects unknown
 citations. Groq is the initial hosted provider; Ollama is optional. Provider
 model names and credentials are configured only on the backend. Conversation

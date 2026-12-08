@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 
 from fastapi import Depends, HTTPException, Request, status
@@ -12,6 +13,7 @@ from app.core.security import (
 )
 
 bearer_scheme = HTTPBearer(auto_error=False)
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -33,8 +35,13 @@ async def get_authenticated_request(
             request.app.state.jwks_cache,
         )
     except TokenVerificationError as error:
+        logger.info("Bearer token was rejected.", extra={"auth_failure": "invalid_credentials"})
         raise unauthorized_error() from error
     except JWKSUnavailableError as error:
+        logger.error(
+            "Authentication verification is unavailable.",
+            extra={"auth_failure": "verification_unavailable", "reason": str(error)},
+        )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Authentication verification is temporarily unavailable.",

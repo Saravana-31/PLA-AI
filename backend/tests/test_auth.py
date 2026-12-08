@@ -2,8 +2,10 @@ import asyncio
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
 
 from app.core.security import JWKSCache, verify_access_token
+from app.core.security import JWKSUnavailableError
 from tests.conftest import create_token
 
 
@@ -118,3 +120,43 @@ def test_invalid_signature_is_rejected(client):
     response = client.get("/api/v1/auth/validate", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == 401
+
+
+def test_legacy_token_rejected_by_supabase_with_bad_request_is_unauthorized(
+    client,
+    test_settings,
+    monkeypatch,
+):
+    class FakeResponse:
+        status_code = 400
+        is_error = True
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get(self, *_args, **_kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr("app.core.security.httpx.AsyncClient", lambda **_kwargs: FakeClient())
+    token = jwt.encode({"sub": "ignored-until-remote-verification"}, "a" * 40, algorithm="HS256")
+    response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 401
+
+
+def test_jwks_verification_outage_remains_service_unavailable(client, caplog):
+    class UnavailableJWKS:
+        async def get_signing_key(self, _kid, _algorithm):
+            raise JWKSUnavailableError("Could not retrieve Supabase signing keys.")
+
+    client.app.state.jwks_cache = UnavailableJWKS()
+    token = create_token(client.private_key)
+    response = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 503
+    assert "verification_unavailable" in caplog.text
+    assert token not in caplog.text

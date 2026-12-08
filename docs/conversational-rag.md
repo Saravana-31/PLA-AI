@@ -19,6 +19,7 @@ For a fresh Supabase project, apply migrations in filename order:
 2. `202612060001_create_personal_documents.sql`
 3. `202612060002_create_conversational_rag.sql`
 4. `202612060003_harden_conversational_rag_security.sql`
+5. `202612080001_hybrid_retrieval.sql`
 
 The original conversational migration creates `conversations` and `messages`
 with owner-only RLS. The forward-only correction removes direct message INSERT
@@ -42,6 +43,30 @@ exposes only the fixed append RPC. The service-role key must exist only in the
 backend environment; never put it in web/mobile environment variables, client
 bundles, logs, or source control. Deleting a conversation deletes its messages
 but does not delete documents.
+
+Task 07 adds the forward-only `202612080001_hybrid_retrieval.sql` migration.
+It adds a generated `simple`-configuration full-text vector and GIN index, plus
+owner-scoped keyword and metadata-filtered vector RPCs. The `simple`
+configuration avoids English stemming; PostgreSQL full-text search does not
+provide Tamil morphology or language-specific phrase understanding. The
+migration runs a Unicode smoke test on the target PostgreSQL version, but
+tokenization of representative Tamil and mixed-language terms should still be
+checked after applying it. Before keyword search, the backend removes a small
+set of English question stop words while leaving Tamil and other Unicode
+tokens untouched. The RPC OR-matches remaining `simple` tokens and ranks chunks
+by term coverage; it is a lexical candidate generator, not a relevance
+guarantee. Search operators and token parsing remain PostgreSQL's configured
+text-search behavior.
+
+This migration has **not** been applied automatically. Review the SQL and back
+up the target project, then run only this file once in Supabase SQL Editor.
+Run its whole transaction so the built-in checks can abort on a security
+invariant failure. Confirm both retrieval functions are `SECURITY INVOKER`,
+only `authenticated` can execute them, `auth.uid()`/document ownership
+conditions and RLS remain enabled, and the GIN index exists before setting
+`RETRIEVAL_MODE=hybrid` or `hybrid_with_reranking`. The original migrations
+must not be edited or rerun. Rollback should be a separately reviewed forward
+migration; do not manually drop the generated column or indexes.
 
 ## Safe corrective migration procedure
 
@@ -117,6 +142,27 @@ structured JSON chat output. No API key is used by this provider.
 The remaining backend settings control retrieval and resource limits:
 
 - `RETRIEVAL_TOP_K` defaults to 5 and is bounded to 1–20.
+- `RETRIEVAL_MODE` selects `semantic_only` (default), `hybrid`, or
+  `hybrid_with_reranking`. The legacy `HYBRID_RETRIEVAL_ENABLED=true` remains
+  supported as an alias for `hybrid`.
+- Semantic and keyword candidate counts default to 20 each; both are bounded
+  to the SQL RPC's 1–20 limit. `RETRIEVAL_RRF_CONSTANT` defaults to 60.
+- `RERANKER_MODEL_NAME` defaults to `BAAI/bge-reranker-v2-m3`, a multilingual
+  cross-encoder. It is not downloaded or loaded unless
+  `RETRIEVAL_MODE=hybrid_with_reranking`. The CPU-only model is reused by the
+  backend process; candidate count is bounded and model errors leave the RRF
+  order intact. CPU latency and memory use must be benchmarked on the target
+  host before enabling.
+- `QUERY_REFORMULATION_ENABLED` defaults to false. When enabled, the configured
+  LLM may rewrite a context-dependent follow-up for retrieval; history is
+  bounded, treated as untrusted input, and failures fall back to the original
+  query. The original question is still persisted and answered.
+- Optional message filters are `document_ids`, `mime_type`,
+  `created_after`, and `created_before`. Dates must be timezone-aware. They
+  apply to both retrieval legs and never replace JWT/RLS ownership checks.
+- Context defaults to at most 5 chunks and 2 chunks per document;
+  `RAG_MAX_CONTEXT_TOKENS` remains the hard token budget. Near-duplicate
+  filtering uses `RAG_NEAR_DUPLICATE_THRESHOLD` (0.9 by default).
 - `RETRIEVAL_SIMILARITY_THRESHOLD` defaults to 0.79. This initial value was
   selected against the small synthetic evaluation set and should be calibrated
   with representative private-document questions before production use.
@@ -128,7 +174,8 @@ The remaining backend settings control retrieval and resource limits:
 The default query embedding has the `query: ` prefix; existing stored passage
 vectors keep their `passage: ` prefix and 384 dimensions. Inference reuses the
 same lazy CPU model instance as ingestion. Context text is token-limited,
-deduplicated, kept in Unicode, and given internal source IDs. The system prompt
+de-duplicated, diversified across documents, kept in Unicode, and given
+internal source IDs. The system prompt
 marks retrieved text and prior chat history as untrusted. Invalid provider JSON
 or citations outside the returned context are rejected instead of being
 silently repaired.
@@ -169,33 +216,56 @@ backend\.venv\Scripts\python.exe -m pytest backend\tests -q
 ```
 
 The synthetic multilingual retrieval dataset is in
-`backend/app/evaluation/retrieval_dataset.json`. Expected source IDs are manually
-labeled. To measure Recall@5, Precision@5, and MRR with the configured real
-embedding model (network access may be required to download it), run:
+`backend/app/evaluation/retrieval_dataset.json`. Expected source IDs are
+manually labeled fixture IDs, not IDs from user documents. It covers English,
+Tamil, mixed-language, follow-up, exact-term, multi-source, unsupported, and
+document-filter cases. Run the reproducible semantic-vs-RRF benchmark with the
+configured real embedding model (network access may be required to download
+it):
 
 ```powershell
 Set-Location backend
 ..\.venv\Scripts\python.exe -m app.evaluation.retrieval_evaluation
 ```
 
-No metric is implied by the fixture or its tests; use the script output as the
-measured result for the current model/configuration. Unsupported-question cases
-are reported separately from positive-case retrieval metrics. The evaluation
-is not an LLM answer-quality benchmark and does not replace account-isolation
-checks.
+The benchmark reports Recall@5, Precision@5, MRR, nDCG@5, and average latency
+for semantic-only and RRF rankings. Its keyword leg is a Unicode token-overlap
+emulation, not an actual PostgreSQL RPC. Reported fixture latency excludes
+Supabase/network time. When reranking mode is enabled, the script additionally
+loads and measures the configured CPU cross-encoder. Unsupported-question
+cases are reported separately from positive-case retrieval metrics. This
+fixture is not an LLM answer-quality benchmark and does not replace
+account-isolation checks.
 
-### Measured synthetic baseline
+### Historical Task 06 baseline
 
-The evaluation was run with the real `intfloat/multilingual-e5-small` model on
-the nine synthetic passages and seven positive questions in the checked-in
-dataset, using `top_k=5` and a cosine threshold of `0.79`. The measured metrics
-were Recall@5 **1.000**, Precision@5 **0.343**, and MRR **0.857**. Both
-unsupported questions returned zero passages above the configured threshold.
-The threshold sweep found the same positive recall at `0.78` and `0.79`, with
-no unsupported-case hits on this fixture; `0.85` reduced Recall@5 to `0.500`.
-This is a small synthetic calibration set, not a production quality guarantee,
-and Precision@5 shows that irrelevant passages can still appear among the five
-candidates.
+The earlier Task 06-only fixture had nine synthetic passages and seven positive
+questions. Its semantic-only baseline (top_k=5, threshold 0.79) measured
+Recall@5 **1.000**, Precision@5 **0.343**, and MRR **0.857**. The fixture has
+since been extended, so these historical results are not directly comparable
+to the current Task 07 run. Neither synthetic benchmark is a production quality
+guarantee; measure representative, manually verified owned-document queries
+before enabling hybrid retrieval or reranking in production.
+
+### Task 07 fixture comparison
+
+The Task 07 evaluator was run with the real
+`intfloat/multilingual-e5-small` model on the current 13-case fixture
+(11 positive and 2 unsupported cases), `top_k=5`, and the default 0.79
+similarity threshold:
+
+| Mode          | Recall@5 | Precision@5 |    MRR | nDCG@5 | Average local latency |
+| ------------- | -------: | ----------: | -----: | -----: | --------------------: |
+| Semantic-only |   1.0000 |      0.3455 | 0.9091 | 0.9234 |              35.67 ms |
+| Hybrid + RRF  |   1.0000 |      0.3455 | 1.0000 | 0.9927 |              36.53 ms |
+
+Neither mode returned a result for the two unsupported cases. On this fixture,
+RRF improved MRR and nDCG without changing recall or precision; measured
+additional local latency was about 0.86 ms/query. This is not a PostgreSQL
+benchmark: the keyword leg is a Unicode token-overlap emulation, and measured
+latency excludes Supabase RPC/network time. The fixture is synthetic, so the
+result cannot establish production retrieval quality. Reranking remained
+disabled and its latency was not measured.
 
 ## Manual Supabase/provider verification
 

@@ -127,6 +127,8 @@ export function DocumentLibrary() {
   const [notice, setNotice] = useState("");
   const [busyDocumentId, setBusyDocumentId] = useState("");
   const [selectedDocument, setSelectedDocument] = useState<DocumentRecord | null>(null);
+  const [citedDocumentId, setCitedDocumentId] = useState("");
+  const [citedPage, setCitedPage] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const loadDocuments = useCallback(async () => {
@@ -144,6 +146,31 @@ export function DocumentLibrary() {
   useEffect(() => {
     void loadDocuments();
   }, [loadDocuments]);
+
+  useEffect(() => {
+    if (loading || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get("documentId")?.trim() ?? "";
+    const rawPage = params.get("page");
+    const parsedPage = rawPage ? Number.parseInt(rawPage, 10) : Number.NaN;
+    const validPage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : null;
+    if (!targetId) {
+      setCitedDocumentId("");
+      setCitedPage(null);
+      return;
+    }
+    const matched = documents.find((document) => document.id === targetId) ?? null;
+    if (matched) {
+      setCitedDocumentId(matched.id);
+      setCitedPage(validPage);
+      setSelectedDocument(matched);
+      setError("");
+    } else if (!error) {
+      setCitedDocumentId("");
+      setCitedPage(null);
+      setNotice("The referenced document could not be found in your library.");
+    }
+  }, [documents, loading, error]);
 
   useEffect(() => {
     if (!documents.some((document) => ["uploaded", "processing"].includes(document.status))) {
@@ -313,6 +340,9 @@ export function DocumentLibrary() {
               Pages: {selectedDocument.total_pages ?? "Not available"} · Chunks:{" "}
               {selectedDocument.total_chunks}
             </p>
+            {citedDocumentId === selectedDocument.id && citedPage !== null ? (
+              <p style={{ color: colors.secondary }}>Referenced page: {citedPage}</p>
+            ) : null}
             <p>Added {formatDate(selectedDocument.created_at)}</p>
           </div>
         </Card>

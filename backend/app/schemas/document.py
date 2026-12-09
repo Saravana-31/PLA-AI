@@ -18,6 +18,9 @@ class DocumentResponse(BaseModel):
     total_pages: int | None = Field(default=None, ge=1)
     total_chunks: int = Field(default=0, ge=0)
     error_message: str | None = None
+    detected_languages: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    extraction_warnings: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 

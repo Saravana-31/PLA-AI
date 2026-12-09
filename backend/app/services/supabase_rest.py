@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from typing import Any
 
 import httpx
@@ -5,6 +7,7 @@ import httpx
 from app.core.config import Settings
 from app.core.security import VerifiedUser
 
+logger = logging.getLogger(__name__)
 APPEND_CONVERSATION_EXCHANGE_PATH = "/rest/v1/rpc/append_conversation_exchange"
 
 
@@ -16,10 +19,12 @@ class SupabaseRestError(Exception):
         *,
         upstream_status_code: int | None = None,
         upstream_code: str | None = None,
+        upstream_detail: str | None = None,
     ) -> None:
         self.status_code = status_code
         self.upstream_status_code = upstream_status_code
         self.upstream_code = upstream_code
+        self.upstream_detail = upstream_detail
         super().__init__(message)
 
 
@@ -119,32 +124,66 @@ async def _send_request(
         if path.startswith("/storage/")
         else settings.http_timeout_seconds
     )
-    try:
-        async with httpx.AsyncClient(
-            timeout=timeout,
-            follow_redirects=False,
-        ) as client:
-            response = await client.request(
+    max_attempts = 3 if method.upper() == "GET" else 2
+    response: httpx.Response | None = None
+    for attempt in range(max_attempts):
+        try:
+            async with httpx.AsyncClient(
+                timeout=timeout,
+                follow_redirects=False,
+            ) as client:
+                response = await client.request(
+                    method,
+                    f"{base_url}{path}",
+                    params=params,
+                    headers=request_headers,
+                    json=json,
+                    content=content,
+                )
+            break
+        except httpx.HTTPError as error:
+            logger.warning(
+                "Supabase HTTP request failed (%s %s, attempt %d): %s",
                 method,
-                f"{base_url}{path}",
-                params=params,
-                headers=request_headers,
-                json=json,
-                content=content,
+                path,
+                attempt + 1,
+                type(error).__name__,
+                extra={
+                    "method": method,
+                    "path": path,
+                    "attempt": attempt + 1,
+                    "error_type": type(error).__name__,
+                },
             )
-    except httpx.HTTPError as error:
-        raise SupabaseRestError(
-            "Supabase document service is unavailable.",
-            502,
-            upstream_code=type(error).__name__,
-        ) from error
+            can_retry = isinstance(error, httpx.TransportError) and (
+                method.upper() == "GET"
+                or isinstance(error, (httpx.ConnectTimeout, httpx.ConnectError))
+            )
+            if attempt + 1 < max_attempts and can_retry:
+                await asyncio.sleep(0.35 * (attempt + 1))
+                continue
+            raise SupabaseRestError(
+                "Supabase document service is unavailable.",
+                502,
+                upstream_code=type(error).__name__,
+            ) from error
+    assert response is not None
 
+    if response.status_code == 400:
+        raise SupabaseRestError(
+            "Supabase rejected the database query.",
+            400,
+            upstream_status_code=400,
+            upstream_code=_upstream_error_code(response),
+            upstream_detail=_upstream_error_detail(response),
+        )
     if response.status_code in {401, 403}:
         raise SupabaseRestError(
             "Document access was denied by Supabase.",
             response.status_code,
             upstream_status_code=response.status_code,
             upstream_code=_upstream_error_code(response),
+            upstream_detail=_upstream_error_detail(response),
         )
     if response.status_code == 404:
         raise SupabaseRestError(
@@ -152,6 +191,7 @@ async def _send_request(
             404,
             upstream_status_code=404,
             upstream_code=_upstream_error_code(response),
+            upstream_detail=_upstream_error_detail(response),
         )
     if response.status_code == 409:
         raise SupabaseRestError(
@@ -159,6 +199,7 @@ async def _send_request(
             409,
             upstream_status_code=409,
             upstream_code=_upstream_error_code(response),
+            upstream_detail=_upstream_error_detail(response),
         )
     if response.is_error:
         raise SupabaseRestError(
@@ -166,6 +207,7 @@ async def _send_request(
             502,
             upstream_status_code=response.status_code,
             upstream_code=_upstream_error_code(response),
+            upstream_detail=_upstream_error_detail(response),
         )
     if not response.content:
         return None
@@ -184,3 +226,14 @@ def _upstream_error_code(response: httpx.Response) -> str | None:
         return None
     code = payload.get("code")
     return code[:80] if isinstance(code, str) else None
+
+
+def _upstream_error_detail(response: httpx.Response) -> str | None:
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    message = payload.get("message")
+    return message[:160] if isinstance(message, str) else None

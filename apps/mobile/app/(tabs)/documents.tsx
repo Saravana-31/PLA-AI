@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   AlertCircle,
   CheckCircle2,
@@ -150,9 +150,11 @@ function formatBytes(bytes: number) {
 
 export default function DocumentsScreen() {
   const { session } = useAuth();
+  const params = useLocalSearchParams<{ documentId?: string; page?: string }>();
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const documentsRef = useRef(documents);
   const [selectedDocumentId, setSelectedDocumentId] = useState("");
+  const [citedPage, setCitedPage] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -184,6 +186,26 @@ export default function DocumentsScreen() {
   useEffect(() => {
     documentsRef.current = documents;
   }, [documents]);
+
+  useEffect(() => {
+    if (loading) return;
+    const targetId = typeof params.documentId === "string" ? params.documentId.trim() : "";
+    const parsedPage =
+      typeof params.page === "string" ? Number.parseInt(params.page, 10) : Number.NaN;
+    const validPage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : null;
+    if (!targetId) {
+      setCitedPage(null);
+      return;
+    }
+    const matched = documents.find((document) => document.id === targetId);
+    if (matched) {
+      setSelectedDocumentId(matched.id);
+      setCitedPage(validPage);
+    } else if (!error) {
+      setCitedPage(null);
+      setNotice("The referenced document could not be found in your library.");
+    }
+  }, [documents, loading, error, params.documentId, params.page]);
 
   useFocusEffect(
     useCallback(() => {
@@ -380,6 +402,9 @@ export default function DocumentsScreen() {
                       Pages: {document.total_pages ?? "Not available"} · Chunks:{" "}
                       {document.total_chunks}
                     </Text>
+                    {citedPage !== null && params.documentId === document.id ? (
+                      <Text style={styles.citedPage}>Referenced page: {citedPage}</Text>
+                    ) : null}
                     <Text style={styles.meta}>
                       Added: {new Date(document.created_at).toLocaleString()}
                     </Text>
@@ -455,6 +480,11 @@ const styles = StyleSheet.create({
   },
   meta: {
     color: colors.muted,
+    fontFamily: typography.fontFamily.native,
+    fontSize: typography.caption.fontSize,
+  },
+  citedPage: {
+    color: colors.secondary,
     fontFamily: typography.fontFamily.native,
     fontSize: typography.caption.fontSize,
   },

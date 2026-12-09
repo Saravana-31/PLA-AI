@@ -20,6 +20,7 @@ For a fresh Supabase project, apply migrations in filename order:
 3. `202612060002_create_conversational_rag.sql`
 4. `202612060003_harden_conversational_rag_security.sql`
 5. `202612080001_hybrid_retrieval.sql`
+6. `202612080002_intelligent_retrieval_upgrade.sql`
 
 The original conversational migration creates `conversations` and `messages`
 with owner-only RLS. The forward-only correction removes direct message INSERT
@@ -67,6 +68,19 @@ conditions and RLS remain enabled, and the GIN index exists before setting
 `RETRIEVAL_MODE=hybrid` or `hybrid_with_reranking`. The original migrations
 must not be edited or rerun. Rollback should be a separately reviewed forward
 migration; do not manually drop the generated column or indexes.
+
+The intelligent retrieval upgrade adds the forward-only
+`202612080002_intelligent_retrieval_upgrade.sql` migration. It enables `pg_trgm`,
+adds `detected_languages`, `tags`, and `extraction_warnings` to
+`public.documents`, adds a `pg_trgm` GIN index on `document_chunks.content`,
+introduces `public.document_identifiers` (storing `TEXT` values with leading
+zeros preserved and owner-only RLS), upgrades `search_document_chunks_keyword`
+with exact-substring and trigram support, and adds `SECURITY INVOKER`
+`search_document_identifiers`, `get_chunk_context_window`, and
+`list_documents_metadata` RPCs (all `set search_path = ''`, granted only to
+`authenticated`). Like `202612080001_hybrid_retrieval.sql`, apply this
+migration manually in the Supabase SQL Editor before enabling full production
+identifier/metadata/keyword database queries.
 
 ## Safe corrective migration procedure
 

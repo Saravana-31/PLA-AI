@@ -20,7 +20,7 @@ def reciprocal_rank_fusion(
     scores: dict[ChunkId, float] = {}
     selected: dict[ChunkId, Ranked] = {}
     for ranking in rankings:
-        ranked_ids: set[UUID] = set()
+        ranked_ids: set[ChunkId] = set()
         for rank, item in enumerate(ranking, start=1):
             item_id = chunk_id(item)
             if item_id in ranked_ids:

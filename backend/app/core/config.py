@@ -34,7 +34,12 @@ class Settings(BaseSettings):
         validation_alias="CORS_ALLOWED_ORIGINS",
     )
     jwks_cache_seconds: int = Field(default=3600, ge=60, le=86400)
-    http_timeout_seconds: float = Field(default=5, gt=0, le=30)
+    http_timeout_seconds: float = Field(
+        default=15,
+        gt=0,
+        le=60,
+        validation_alias="HTTP_TIMEOUT_SECONDS",
+    )
     storage_timeout_seconds: float = Field(
         default=120,
         gt=0,

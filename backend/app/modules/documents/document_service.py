@@ -254,7 +254,7 @@ class DocumentService:
         access_token: str,
         document_id: UUID,
         chunks: list[dict[str, Any]],
-    ) -> None:
+    ) -> dict[int, str]:
         filter_params = {
             "document_id": f"eq.{document_id}",
             "user_id": f"eq.{user.id}",
@@ -267,15 +267,177 @@ class DocumentService:
             params=filter_params,
             prefer="return=minimal",
         )
+        chunk_id_by_index: dict[int, str] = {}
         for offset in range(0, len(chunks), 32):
-            await self._request(
+            created = await self._request(
                 "POST",
                 "/rest/v1/document_chunks",
                 user,
                 access_token,
+                params={"select": "id,chunk_index"},
                 json=chunks[offset : offset + 32],
+                prefer="return=representation",
+            )
+            if isinstance(created, list):
+                for row in created:
+                    if (
+                        isinstance(row, dict)
+                        and isinstance(row.get("chunk_index"), int)
+                        and isinstance(row.get("id"), str)
+                    ):
+                        chunk_id_by_index[row["chunk_index"]] = row["id"]
+        return chunk_id_by_index
+
+    async def replace_structured_rows(
+        self,
+        user: VerifiedUser,
+        access_token: str,
+        document_id: UUID,
+        rows: list[dict[str, Any]],
+    ) -> dict[tuple[int, int, int], str]:
+        filter_params = {
+            "document_id": f"eq.{document_id}",
+            "user_id": f"eq.{user.id}",
+        }
+        try:
+            await self._request(
+                "DELETE",
+                "/rest/v1/document_structured_rows",
+                user,
+                access_token,
+                params=filter_params,
                 prefer="return=minimal",
             )
+            row_id_map: dict[tuple[int, int, int], str] = {}
+            for offset in range(0, len(rows), 200):
+                created = await self._request(
+                    "POST",
+                    "/rest/v1/document_structured_rows",
+                    user,
+                    access_token,
+                    params={"select": "id,page_number,table_index,row_index"},
+                    json=rows[offset : offset + 200],
+                    prefer="return=representation",
+                )
+                if isinstance(created, list):
+                    for item in created:
+                        if (
+                            isinstance(item, dict)
+                            and isinstance(item.get("id"), str)
+                            and isinstance(item.get("page_number"), int)
+                            and isinstance(item.get("table_index"), int)
+                            and isinstance(item.get("row_index"), int)
+                        ):
+                            row_id_map[
+                                (item["page_number"], item["table_index"], item["row_index"])
+                            ] = item["id"]
+            return row_id_map
+        except DocumentServiceError as error:
+            if error.status_code in {404, 400}:
+                logger.info(
+                    "document_structured_rows table is unavailable; skipping structured row persistence for %s.",
+                    document_id,
+                )
+                return {}
+            raise
+
+    async def replace_identifiers(
+        self,
+        user: VerifiedUser,
+        access_token: str,
+        document_id: UUID,
+        identifiers: list[dict[str, Any]],
+    ) -> None:
+        filter_params = {
+            "document_id": f"eq.{document_id}",
+            "user_id": f"eq.{user.id}",
+        }
+        try:
+            await self._request(
+                "DELETE",
+                "/rest/v1/document_identifiers",
+                user,
+                access_token,
+                params=filter_params,
+                prefer="return=minimal",
+            )
+            for offset in range(0, len(identifiers), 200):
+                await self._request(
+                    "POST",
+                    "/rest/v1/document_identifiers",
+                    user,
+                    access_token,
+                    json=identifiers[offset : offset + 200],
+                    prefer="return=minimal",
+                )
+        except DocumentServiceError as error:
+            if error.status_code == 400 and identifiers:
+                stripped = [
+                    {
+                        key: value
+                        for key, value in item.items()
+                        if key
+                        not in {
+                            "section_heading",
+                            "hall_number",
+                            "normalized_hall_number",
+                            "structured_row_id",
+                        }
+                    }
+                    for item in identifiers
+                ]
+                try:
+                    for offset in range(0, len(stripped), 64):
+                        await self._request(
+                            "POST",
+                            "/rest/v1/document_identifiers",
+                            user,
+                            access_token,
+                            json=stripped[offset : offset + 64],
+                            prefer="return=minimal",
+                        )
+                    logger.info(
+                        "Persisted identifiers without migration 202612080003 hall columns for %s.",
+                        document_id,
+                    )
+                    return
+                except DocumentServiceError as retry_error:
+                    if retry_error.status_code == 404:
+                        return
+                    raise
+            if error.status_code == 404:
+                logger.warning(
+                    "document_identifiers table is unavailable; identifier indexing skipped until migration 202612080002 is applied."
+                )
+                return
+            raise
+
+    async def update_document_metadata(
+        self,
+        user: VerifiedUser,
+        access_token: str,
+        document_id: UUID,
+        *,
+        detected_languages: list[str],
+        extraction_warnings: list[str],
+    ) -> None:
+        try:
+            await self._update_document(
+                user,
+                access_token,
+                document_id,
+                {
+                    "detected_languages": detected_languages,
+                    "extraction_warnings": extraction_warnings,
+                },
+            )
+        except DocumentServiceError as error:
+            if error.status_code in {404, 502}:
+                logger.warning(
+                    "Document metadata columns unavailable; skipping metadata update until migration 202612080002 is applied."
+                )
+                return
+            raise
 
     async def delete_document(
         self,

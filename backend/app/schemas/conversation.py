@@ -78,6 +78,7 @@ class SourceReference(BaseModel):
     page_number: int | None = Field(default=None, ge=1)
     page_numbers: list[int] = Field(default_factory=list)
     chunk_id: UUID
+    navigation_url: str | None = Field(default=None, max_length=512)
 
 
 class RetrievalMetadata(BaseModel):
@@ -86,6 +87,9 @@ class RetrievalMetadata(BaseModel):
     top_k: int = Field(ge=1)
     similarity_threshold: float = Field(ge=0, le=1)
     sufficient_evidence: bool
+    retrieval_mode: str | None = None
+    query_intent: str | None = None
+    ambiguity_detected: bool = False
 
 
 class MessageMetadata(BaseModel):

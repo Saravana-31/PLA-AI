@@ -32,7 +32,12 @@ class StorageService:
                 headers={"Content-Type": mime_type, "x-upsert": "false"},
             )
         except SupabaseRestError as error:
-            raise SupabaseRestError("Private document storage rejected the upload.", error.status_code) from error
+            message = (
+                "Private document storage is temporarily unavailable."
+                if error.status_code >= 500
+                else "Private document storage rejected the upload."
+            )
+            raise SupabaseRestError(message, error.status_code) from error
 
     async def delete(self, user: VerifiedUser, access_token: str, path: str) -> None:
         bucket = quote(self._settings.document_storage_bucket, safe="")

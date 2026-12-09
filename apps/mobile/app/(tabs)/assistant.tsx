@@ -32,6 +32,7 @@ interface SourceReference {
   page_number: number | null;
   page_numbers: number[];
   chunk_id: string;
+  navigation_url?: string | null;
 }
 
 interface ChatMessage {
@@ -39,7 +40,12 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   created_at: string;
-  metadata: { sources?: SourceReference[] };
+  metadata: {
+    sources?: SourceReference[];
+    retrieval?: {
+      ambiguity_detected?: boolean;
+    };
+  };
 }
 
 interface ConversationDetail extends ConversationSummary {
@@ -131,6 +137,22 @@ function conversationTitle(content: string) {
   return Array.from(content).slice(0, 120).join("");
 }
 
+function sortMessages(items: ChatMessage[]) {
+  const ordered = [...items];
+  for (let i = 0; i < ordered.length - 1; i += 1) {
+    if (
+      ordered[i].created_at === ordered[i + 1].created_at &&
+      ordered[i].role === "assistant" &&
+      ordered[i + 1].role === "user"
+    ) {
+      const swap = ordered[i];
+      ordered[i] = ordered[i + 1];
+      ordered[i + 1] = swap;
+    }
+  }
+  return ordered;
+}
+
 export default function AssistantScreen() {
   const { session } = useAuth();
   const router = useRouter();
@@ -168,7 +190,7 @@ export default function AssistantScreen() {
           `/${encodeURIComponent(id)}`,
           session.access_token,
         );
-        setMessages(detail.messages);
+        setMessages(sortMessages(detail.messages));
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : "Conversation could not be loaded.");
         setMessages([]);
@@ -424,23 +446,40 @@ export default function AssistantScreen() {
                   <Text selectable style={styles.messageText}>
                     {message.content}
                   </Text>
+                  {message.role === "assistant" && message.metadata?.retrieval?.ambiguity_detected ? (
+                    <Text style={styles.ambiguityNote}>
+                      Multiple conflicting records matched this identifier. Verify the cited
+                      pages below.
+                    </Text>
+                  ) : null}
                   {message.role === "assistant" && message.metadata?.sources?.length ? (
                     <View style={styles.sources}>
                       <Text style={styles.sourceHeading}>Sources</Text>
-                      {message.metadata.sources.map((source) => (
-                        <Pressable
-                          accessibilityRole="link"
-                          key={source.source_id}
-                          onPress={() => router.push("/documents")}
-                          style={styles.sourceLink}
-                        >
-                          <FileText color={colors.secondary} size={15} />
-                          <Text style={styles.sourceText}>
-                            {source.document_title}
-                            {sourcePages(source)}
-                          </Text>
-                        </Pressable>
-                      ))}
+                      {message.metadata.sources.map((source) => {
+                        const targetPage = source.page_number ?? source.page_numbers[0] ?? null;
+                        return (
+                          <Pressable
+                            accessibilityRole="link"
+                            key={source.source_id}
+                            onPress={() =>
+                              router.push({
+                                pathname: "/documents",
+                                params: {
+                                  documentId: source.document_id,
+                                  ...(targetPage ? { page: String(targetPage) } : {}),
+                                },
+                              })
+                            }
+                            style={styles.sourceLink}
+                          >
+                            <FileText color={colors.secondary} size={15} />
+                            <Text style={styles.sourceText}>
+                              {source.document_title}
+                              {sourcePages(source)}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
                   ) : null}
                 </View>
@@ -619,6 +658,11 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.native,
     fontSize: typography.caption.fontSize,
     fontWeight: "600",
+  },
+  ambiguityNote: {
+    color: colors.warning,
+    fontFamily: typography.fontFamily.native,
+    fontSize: typography.caption.fontSize,
   },
   sourceLink: { flexDirection: "row", alignItems: "center", gap: spacing.xs, minHeight: 32 },
   sourceText: {

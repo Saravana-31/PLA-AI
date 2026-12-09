@@ -20,6 +20,7 @@ interface SourceReference {
   page_number: number | null;
   page_numbers: number[];
   chunk_id: string;
+  navigation_url?: string | null;
 }
 
 interface ChatMessage {
@@ -27,7 +28,12 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   created_at: string;
-  metadata: { sources?: SourceReference[] };
+  metadata: {
+    sources?: SourceReference[];
+    retrieval?: {
+      ambiguity_detected?: boolean;
+    };
+  };
 }
 
 interface ConversationDetail extends ConversationSummary {
@@ -108,8 +114,36 @@ function sourcePages(source: SourceReference) {
   return pages.length ? ` · Page${pages.length > 1 ? "s" : ""} ${pages.join(", ")}` : "";
 }
 
+function sourceHref(source: SourceReference) {
+  if (source.navigation_url && source.navigation_url.startsWith("/documents")) {
+    return source.navigation_url;
+  }
+  const page = source.page_number ?? source.page_numbers[0] ?? null;
+  const params = new URLSearchParams({ documentId: source.document_id });
+  if (page && page >= 1) {
+    params.set("page", String(page));
+  }
+  return `/documents?${params.toString()}`;
+}
+
 function conversationTitle(content: string) {
   return Array.from(content).slice(0, 120).join("");
+}
+
+function sortMessages(items: ChatMessage[]) {
+  const ordered = [...items];
+  for (let i = 0; i < ordered.length - 1; i += 1) {
+    if (
+      ordered[i].created_at === ordered[i + 1].created_at &&
+      ordered[i].role === "assistant" &&
+      ordered[i + 1].role === "user"
+    ) {
+      const swap = ordered[i];
+      ordered[i] = ordered[i + 1];
+      ordered[i + 1] = swap;
+    }
+  }
+  return ordered;
 }
 
 export function ConversationWorkspace() {
@@ -133,7 +167,7 @@ export function ConversationWorkspace() {
     setError("");
     try {
       const conversation = await requestJson<ConversationDetail>(`/${encodeURIComponent(id)}`);
-      setMessages(conversation.messages);
+      setMessages(sortMessages(conversation.messages));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Conversation could not be loaded.");
       setMessages([]);
@@ -384,6 +418,12 @@ export function ConversationWorkspace() {
                   >
                     {message.content}
                   </p>
+                  {message.role === "assistant" && message.metadata?.retrieval?.ambiguity_detected ? (
+                    <p className="mt-2 text-xs font-medium" style={{ color: colors.warning }}>
+                      Multiple conflicting records matched this identifier. Verify the cited
+                      pages below.
+                    </p>
+                  ) : null}
                   {message.role === "assistant" && messageSources(message).length ? (
                     <div className="mt-4 border-t pt-3" style={{ borderColor: colors.border }}>
                       <p className="mb-2 text-xs font-semibold" style={{ color: colors.muted }}>
@@ -394,7 +434,7 @@ export function ConversationWorkspace() {
                           <li key={source.source_id}>
                             <a
                               className="inline-flex items-center gap-2 text-sm underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
-                              href="/documents"
+                              href={sourceHref(source)}
                               style={{ color: colors.secondary, outlineColor: colors.primary }}
                             >
                               <FileText aria-hidden="true" size={15} />

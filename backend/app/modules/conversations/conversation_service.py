@@ -15,7 +15,10 @@ from app.rag.generation.answer_service import (
     GeneratedAnswer,
 )
 from app.rag.generation.providers import ChatCompletionProvider
+from app.rag.retrieval.hall_retrieval import HallRetrievalResult
+from app.rag.retrieval.metadata_retrieval import MetadataRetrievalResult
 from app.rag.retrieval.query_reformulation import QueryReformulationService
+from app.rag.retrieval.query_understanding import QueryAnalysis, QueryUnderstandingService
 from app.rag.retrieval.retrieval_service import (
     RetrievedChunk,
     RetrievalError,
@@ -75,6 +78,7 @@ class ConversationService:
         )
         self._answers = AnswerGenerationService(provider)
         self._query_reformulation = QueryReformulationService(provider)
+        self._query_understanding = QueryUnderstandingService()
 
     async def create_conversation(
         self,
@@ -155,16 +159,31 @@ class ConversationService:
                 "select": MESSAGE_COLUMNS,
                 "conversation_id": f"eq.{conversation_id}",
                 "user_id": f"eq.{user.id}",
-                "order": "created_at.desc",
+                "order": "created_at.desc,id.desc",
                 "limit": "200",
             },
         )
         if not isinstance(messages, list):
             raise ConversationServiceError("Conversation history returned an invalid response.")
-        parsed_messages = [
-            self._parse_message(record, user, conversation_id) for record in messages
+        parsed_pairs = [
+            (
+                str(record.get("request_id") or record.get("id") or idx),
+                self._parse_message(record, user, conversation_id),
+            )
+            for idx, record in enumerate(messages)
         ]
-        parsed_messages.reverse()
+        parsed_pairs.reverse()
+        exchange_order: dict[str, int] = {}
+        for idx, (req_id, _message) in enumerate(parsed_pairs):
+            exchange_order.setdefault(req_id, idx)
+        parsed_pairs.sort(
+            key=lambda pair: (
+                pair[1].created_at,
+                exchange_order[pair[0]],
+                0 if pair[1].role == "user" else 1,
+            )
+        )
+        parsed_messages = [pair[1] for pair in parsed_pairs]
         return ConversationDetailResponse(
             **conversation.model_dump(),
             messages=parsed_messages,
@@ -200,6 +219,11 @@ class ConversationService:
         history = conversation.messages[-history_limit:] if history_limit else []
         greeting = self._greeting_response(content)
         requested_language = self._requested_language(content)
+        retrieval_mode_used: str | None = None
+        query_intent_used: str | None = None
+        ambiguity_detected = False
+        direct_source_references: list[SourceReference] | None = None
+
         if greeting is not None:
             chunks = []
             context_source_count = 0
@@ -227,6 +251,10 @@ class ConversationService:
                     answer,
                     cited_sources,
                     context_source_count,
+                    retrieval_mode_used,
+                    query_intent_used,
+                    ambiguity_detected,
+                    direct_source_references,
                 ) = await self._retrieve_and_generate(
                     user,
                     access_token,
@@ -241,17 +269,29 @@ class ConversationService:
                 )
         else:
             bounded_history = self._bounded_history(history, 6000)
-            retrieval_query = content
-            if self._settings.query_reformulation_enabled:
-                retrieval_query = await self._query_reformulation.reformulate(
+            analysis = self._query_understanding.analyze(
+                content,
+                history=bounded_history,
+                configured_mode=self._settings.effective_retrieval_mode,
+            )
+            retrieval_query = analysis.resolved_query
+            if self._settings.query_reformulation_enabled and bounded_history:
+                reformulated = await self._query_reformulation.reformulate(
                     content,
                     bounded_history,
                 )
+                if reformulated and reformulated != content:
+                    retrieval_query = reformulated
+                    analysis = analysis.model_copy(update={"resolved_query": reformulated})
             (
                 chunks,
                 answer,
                 cited_sources,
                 context_source_count,
+                retrieval_mode_used,
+                query_intent_used,
+                ambiguity_detected,
+                direct_source_references,
             ) = await self._retrieve_and_generate(
                 user,
                 access_token,
@@ -259,27 +299,39 @@ class ConversationService:
                 question=content,
                 history=bounded_history,
                 filters=filters,
+                analysis=analysis,
             )
 
-        source_references = [
-            SourceReference.model_validate(
-                {
-                    "source_id": source.source_id,
-                    "document_id": source.document_id,
-                    "document_title": source.document_title,
-                    "page_number": source.page_number,
-                    "page_numbers": source.page_numbers,
-                    "chunk_id": source.chunk_id,
-                }
-            )
-            for source in cited_sources
-        ]
+        if direct_source_references is not None:
+            source_references = direct_source_references
+        else:
+            source_references = [
+                SourceReference.model_validate(
+                    {
+                        "source_id": source.source_id,
+                        "document_id": source.document_id,
+                        "document_title": source.document_title,
+                        "page_number": source.page_number,
+                        "page_numbers": source.page_numbers,
+                        "chunk_id": source.chunk_id,
+                        "navigation_url": self._build_navigation_url(
+                            source.document_id,
+                            source.page_number
+                            or (source.page_numbers[0] if source.page_numbers else None),
+                        ),
+                    }
+                )
+                for source in cited_sources
+            ]
         retrieval = RetrievalMetadata(
-            result_count=len(chunks),
+            result_count=len(chunks) if direct_source_references is None else len(direct_source_references),
             context_source_count=context_source_count,
             top_k=self._settings.retrieval_top_k,
             similarity_threshold=self._settings.retrieval_similarity_threshold,
             sufficient_evidence=answer.sufficient_evidence,
+            retrieval_mode=retrieval_mode_used,
+            query_intent=query_intent_used,
+            ambiguity_detected=ambiguity_detected,
         )
         assistant_metadata = {
             "sources": [source.model_dump(mode="json") for source in source_references],
@@ -324,19 +376,115 @@ class ConversationService:
         history: list[dict[str, str]],
         response_language: str | None = None,
         filters: RetrievalFilters | None = None,
-    ) -> tuple[list[RetrievedChunk], GeneratedAnswer, list[ContextSource], int]:
-        try:
-            if filters is None:
-                chunks = await self._retrieval.retrieve(user, access_token, retrieval_query)
-            else:
-                chunks = await self._retrieval.retrieve(
+        analysis: QueryAnalysis | None = None,
+    ) -> tuple[
+        list[RetrievedChunk],
+        GeneratedAnswer,
+        list[ContextSource],
+        int,
+        str | None,
+        str | None,
+        bool,
+        list[SourceReference] | None,
+    ]:
+        if hasattr(self._retrieval, "orchestrate"):
+            try:
+                orchestrated = await self._retrieval.orchestrate(
                     user,
                     access_token,
                     retrieval_query,
+                    history=history,
                     filters=filters,
+                    analysis=analysis,
                 )
-        except RetrievalError as error:
-            raise ConversationServiceError(str(error), error.status_code) from error
+            except RetrievalError as error:
+                raise ConversationServiceError(str(error), error.status_code) from error
+
+            evidence = orchestrated.evidence
+            chunks = evidence.chunks
+            retrieval_mode = evidence.diagnostics.retrieval_mode
+            query_intent = orchestrated.analysis.intent
+
+            if evidence.metadata_result is not None:
+                metadata_answer, metadata_sources = self._build_metadata_response(
+                    question,
+                    evidence.metadata_result,
+                )
+                return (
+                    chunks,
+                    metadata_answer,
+                    [],
+                    len(metadata_sources),
+                    retrieval_mode,
+                    query_intent,
+                    False,
+                    metadata_sources,
+                )
+
+            if evidence.hall_result is not None:
+                hall_answer, hall_sources = self._build_hall_roster_response(
+                    evidence.hall_result,
+                    question=question,
+                )
+                return (
+                    chunks,
+                    hall_answer,
+                    [],
+                    len(hall_sources),
+                    retrieval_mode,
+                    query_intent,
+                    False,
+                    hall_sources,
+                )
+
+            if evidence.ambiguity_detected:
+                ambiguity_answer, conflict_sources = self._build_ambiguity_response(
+                    chunks,
+                    evidence.conflicting_evidence,
+                )
+                return (
+                    chunks,
+                    ambiguity_answer,
+                    [],
+                    len(conflict_sources),
+                    retrieval_mode,
+                    query_intent,
+                    True,
+                    conflict_sources,
+                )
+
+            identifier_payloads = [
+                {
+                    "identifier_type": match.identifier_type,
+                    "identifier_value": match.identifier_value,
+                    "section_heading": match.section_heading,
+                    "hall_number": match.hall_number,
+                    "document_title": match.document_title,
+                    "page_number": match.page_number,
+                    "context_text": match.context_text,
+                }
+                for match in evidence.identifier_matches
+            ]
+            evidence_note = (
+                evidence.sufficiency_reason if not evidence.sufficient_evidence else None
+            )
+        else:
+            try:
+                if filters is None:
+                    chunks = await self._retrieval.retrieve(user, access_token, retrieval_query)
+                else:
+                    chunks = await self._retrieval.retrieve(
+                        user,
+                        access_token,
+                        retrieval_query,
+                        filters=filters,
+                    )
+            except RetrievalError as error:
+                raise ConversationServiceError(str(error), error.status_code) from error
+            retrieval_mode = self._settings.effective_retrieval_mode
+            query_intent = analysis.intent if analysis is not None else None
+            identifier_payloads = None
+            evidence_note = None
 
         model = await run_in_threadpool(self._model_manager.get_model)
         assembled = self._context.assemble(chunks, model.tokenizer)
@@ -346,10 +494,214 @@ class ConversationService:
                 history,
                 assembled.sources,
                 response_language=response_language,
+                resolved_query=retrieval_query,
+                identifier_matches=identifier_payloads,
+                evidence_note=evidence_note,
             )
         except AnswerGenerationError as error:
             raise ConversationServiceError(str(error), error.status_code) from error
-        return chunks, answer, cited_sources, len(assembled.sources)
+        return (
+            chunks,
+            answer,
+            cited_sources,
+            len(assembled.sources),
+            retrieval_mode,
+            query_intent,
+            False,
+            None,
+        )
+
+    @classmethod
+    def _build_navigation_url(
+        cls,
+        document_id: UUID | str,
+        page_number: int | None = None,
+    ) -> str:
+        base = f"/documents?documentId={document_id}"
+        if page_number is not None and page_number >= 1:
+            return f"{base}&page={page_number}"
+        return base
+
+    @classmethod
+    def _build_metadata_response(
+        cls,
+        _question: str,
+        metadata: MetadataRetrievalResult,
+    ) -> tuple[GeneratedAnswer, list[SourceReference]]:
+        docs = metadata.items
+        count = metadata.total_count
+        if count == 0:
+            answer_text = "No matching documents were found in your uploaded library."
+            return (
+                GeneratedAnswer(
+                    answer=answer_text,
+                    sufficient_evidence=True,
+                    source_ids=[],
+                ),
+                [],
+            )
+
+        lines = [f"You have {count} matching document{'s' if count != 1 else ''}:"]
+        sources: list[SourceReference] = []
+        for idx, doc in enumerate(docs[:20], start=1):
+            parts = [doc.filename, f"status: {doc.status}", f"type: {doc.mime_type}"]
+            if doc.total_pages is not None:
+                parts.append(f"pages: {doc.total_pages}")
+            if doc.detected_languages:
+                parts.append(f"languages: {', '.join(doc.detected_languages)}")
+            if doc.tags:
+                parts.append(f"tags: {', '.join(doc.tags)}")
+            lines.append(f"- {parts[0]} ({', '.join(parts[1:])})")
+            source_id = f"doc_{idx}"
+            sources.append(
+                SourceReference.model_validate(
+                    {
+                        "source_id": source_id,
+                        "document_id": doc.id,
+                        "document_title": doc.filename,
+                        "page_number": None,
+                        "page_numbers": [],
+                        "chunk_id": doc.id,
+                        "navigation_url": cls._build_navigation_url(doc.id),
+                    }
+                )
+            )
+        if count > 20:
+            lines.append(f"Showing the first 20 of {count} documents.")
+        return (
+            GeneratedAnswer(
+                answer="\n".join(lines),
+                sufficient_evidence=True,
+                source_ids=[source.source_id for source in sources],
+            ),
+            sources,
+        )
+
+    @classmethod
+    def _build_hall_roster_response(
+        cls,
+        hall_result: HallRetrievalResult,
+        *,
+        question: str = "",
+    ) -> tuple[GeneratedAnswer, list[SourceReference]]:
+        if not hall_result.validation_passed:
+            reason = (
+                "; ".join(hall_result.validation_errors)
+                if hall_result.validation_errors
+                else f"Could not verify structured records for hall {hall_result.requested_hall}."
+            )
+            return (
+                GeneratedAnswer(
+                    answer=f"I could not verify a complete, unambiguous roster for Hall {hall_result.requested_hall}: {reason}",
+                    sufficient_evidence=False,
+                    source_ids=[],
+                ),
+                [],
+            )
+
+        # Group by (document_id, page_number, table_index) so multi-session halls remain distinct and exact.
+        blocks: dict[tuple[UUID, int, int], list[Any]] = {}
+        for row in hall_result.rows:
+            blocks.setdefault((row.document_id, row.page_number, row.table_index), []).append(row)
+
+        asks_for_date = bool(re.search(r"\bdate\b", question, re.IGNORECASE))
+        lines: list[str] = []
+        sources: list[SourceReference] = []
+        seen_source_keys: set[tuple[UUID, int]] = set()
+        for (doc_id, page_num, _table_idx), block_rows in blocks.items():
+            first = block_rows[0]
+            block_ids: list[str] = []
+            seen_block_ids: set[str] = set()
+            for r in block_rows:
+                for ident in r.row_identifiers:
+                    if ident not in seen_block_ids:
+                        seen_block_ids.add(ident)
+                        block_ids.append(ident)
+            heading_meta = getattr(first, "heading_metadata", {}) or {}
+            header_parts = [f"Hall No.: {first.hall_number or hall_result.requested_hall}"]
+            if first.section_heading:
+                header_parts.append(f"Section: {first.section_heading}")
+            if heading_meta.get("date"):
+                date_str = str(heading_meta["date"])
+                if heading_meta.get("session"):
+                    date_str = f"{date_str} (Session: {heading_meta['session']})"
+                header_parts.append(f"Date: {date_str}")
+            elif asks_for_date:
+                header_parts.append("Date: Not specified in the hall heading")
+            if heading_meta.get("subject_code"):
+                header_parts.append(f"Subject Code: {heading_meta['subject_code']}")
+            header_parts.append(f"Total: {len(block_ids)}")
+            lines.append(" | ".join(header_parts))
+            lines.append(", ".join(block_ids))
+
+            if (doc_id, page_num) not in seen_source_keys:
+                seen_source_keys.add((doc_id, page_num))
+                chunk_id = first.chunk_id or doc_id
+                sources.append(
+                    SourceReference.model_validate(
+                        {
+                            "source_id": f"hall_{len(sources) + 1}",
+                            "document_id": doc_id,
+                            "document_title": first.document_title,
+                            "page_number": page_num,
+                            "page_numbers": [page_num],
+                            "chunk_id": chunk_id,
+                            "navigation_url": cls._build_navigation_url(doc_id, page_num),
+                        }
+                    )
+                )
+
+        return (
+            GeneratedAnswer(
+                answer="\n".join(lines),
+                sufficient_evidence=True,
+                source_ids=[source.source_id for source in sources],
+            ),
+            sources,
+        )
+
+    @classmethod
+    def _build_ambiguity_response(
+        cls,
+        chunks: list[RetrievedChunk],
+        conflicts: list[str],
+    ) -> tuple[GeneratedAnswer, list[SourceReference]]:
+        lines = [
+            "Multiple conflicting records matched this exact identifier in your documents, so I cannot select a single value unambiguously:"
+        ]
+        for conflict in conflicts[:10]:
+            lines.append(f"- {conflict}")
+
+        sources: list[SourceReference] = []
+        seen_chunks: set[UUID] = set()
+        for idx, chunk in enumerate(chunks[:10], start=1):
+            if chunk.chunk_id in seen_chunks:
+                continue
+            seen_chunks.add(chunk.chunk_id)
+            sources.append(
+                SourceReference.model_validate(
+                    {
+                        "source_id": f"source_{idx}",
+                        "document_id": chunk.document_id,
+                        "document_title": chunk.document_title,
+                        "page_number": chunk.page_number,
+                        "page_numbers": [chunk.page_number] if chunk.page_number else [],
+                        "chunk_id": chunk.chunk_id,
+                        "navigation_url": cls._build_navigation_url(
+                            chunk.document_id,
+                            chunk.page_number,
+                        ),
+                    }
+                )
+            )
+        return (
+            GeneratedAnswer(
+                answer="\n".join(lines),
+                sufficient_evidence=False,
+                source_ids=[],
+            ),
+            sources,
+        )
 
     async def delete_conversation(
         self,

@@ -96,7 +96,14 @@ backend URL directly. FastAPI validates file type and size, computes a
 per-user-deduplication SHA-256, stores the original privately, and schedules
 extraction/indexing with in-process `BackgroundTasks`.
 
-PyMuPDF extracts PDF text page by page; UTF-8 TXT decoding preserves Unicode.
+PyMuPDF extracts PDF text page by page using `find_tables()` and coordinate-grouped
+layout extraction to preserve table-row associations, alongside UTF-8 TXT
+decoding and Unicode NFC normalization. Scanned-like pages (image-only with
+minimal selectable text) are flagged in document metadata without automatic OCR.
+During ingestion, deterministic identifier extraction persists exact numeric and
+alphanumeric references (preserving leading zeros as `TEXT`) into
+`public.document_identifiers` and records text-derived language codes into
+`public.documents`.
 Cleaned text is chunked with the `intfloat/multilingual-e5-small` tokenizer
 (500-token target, 80-token overlap by default). A lazy per-process CPU model
 manager loads the embedding model once and generates normalized 384-dimensional
@@ -113,6 +120,14 @@ RRF and may optionally rerank a bounded candidate set with a lazily loaded,
 CPU-only multilingual cross-encoder. Metadata filters are limited to existing
 document IDs, MIME types, and creation timestamps; database ownership checks
 remain independent of user-supplied filters.
+
+For queries, `QueryUnderstandingService` classifies intent (`exact_identifier`,
+`metadata`, `keyword`, `semantic`, `conversational_followup`) and routes
+requests through `RetrievalService.orchestrate(...)` to exact identifier lookup,
+structured document metadata queries, PostgreSQL keyword search (`tsvector` GIN +
+`pg_trgm`), or semantic/hybrid RRF retrieval with `EvidenceResolutionService`
+(context-window expansion, table-row verification, and ambiguity detection) and
+validated `navigation_url` citations (`/documents?documentId=<id>&page=<n>`).
 
 Conversation follow-ups may optionally be reformulated by the configured LLM;
 the original user text remains in conversation history and provider failures

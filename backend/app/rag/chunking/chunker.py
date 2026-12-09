@@ -73,6 +73,16 @@ def chunk_pages(
                 adjusted_end = bisect_left(token_ends, paragraph_boundary + 2) + 1
                 if min_boundary_token <= adjusted_end <= end_token:
                     end_token = adjusted_end
+            else:
+                line_boundary = document_text.rfind(
+                    "\n",
+                    min_boundary_char,
+                    max_boundary_char,
+                )
+                if line_boundary >= 0:
+                    adjusted_end = bisect_left(token_ends, line_boundary + 1) + 1
+                    if min_boundary_token <= adjusted_end <= end_token:
+                        end_token = adjusted_end
 
         start_char = int(offsets[start_token][0])
         end_char = int(offsets[end_token - 1][1])

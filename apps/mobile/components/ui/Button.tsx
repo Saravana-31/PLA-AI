@@ -34,7 +34,7 @@ const variantStyles: Record<ButtonVariant, ViewStyle> = {
 };
 
 const variantTextColors: Record<ButtonVariant, string> = {
-  primary: colors.background,
+  primary: colors.text,
   secondary: colors.text,
   outline: colors.secondary,
   ghost: colors.secondary,

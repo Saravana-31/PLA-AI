@@ -60,9 +60,9 @@ export function Card({
 }
 
 const variantStyles: Record<CardVariant, ViewStyle> = {
-  default: { backgroundColor: colors.surface },
-  elevated: { backgroundColor: colors.elevated },
-  interactive: { backgroundColor: colors.surface, borderColor: colors.primary },
+  default: { backgroundColor: "rgba(16, 16, 28, 0.9)" },
+  elevated: { backgroundColor: "rgba(24, 24, 39, 0.94)" },
+  interactive: { backgroundColor: "rgba(16, 16, 28, 0.92)", borderColor: "rgba(139, 92, 246, 0.45)" },
 };
 
 const styles = StyleSheet.create({

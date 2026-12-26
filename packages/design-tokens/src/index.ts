@@ -1,5 +1,7 @@
 export { colors } from "./colors";
 export type { ColorToken } from "./colors";
+export { glass } from "./glass";
+export type { GlassVariant } from "./glass";
 export { radius } from "./radius";
 export type { RadiusToken } from "./radius";
 export { spacing } from "./spacing";

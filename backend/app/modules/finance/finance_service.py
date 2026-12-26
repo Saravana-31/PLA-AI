@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 from uuid import UUID
@@ -241,6 +241,7 @@ class FinanceService:
         offset: int = 0,
         transaction_type: TransactionType | None = None,
         category_name: str | None = None,
+        search: str | None = None,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
     ) -> TransactionListResponse:
@@ -249,6 +250,7 @@ class FinanceService:
             access_token,
             transaction_type=transaction_type,
             category_name=category_name,
+            search=search,
             date_from=date_from,
             date_to=date_to,
         )
@@ -435,7 +437,7 @@ class FinanceService:
         )
         if not isinstance(created, dict) or "id" not in created:
             raise FinanceServiceError("Could not create budget.")
-        transactions = await self._load_user_transactions(user, access_token, transaction_type="expense")
+        transactions = await self._load_user_transactions(user, access_token)
         return self._build_budget_response(created, created.get("allocations") or [], transactions)
 
     async def list_budgets(
@@ -467,10 +469,10 @@ class FinanceService:
         for row in (alloc_rows if isinstance(alloc_rows, list) else []):
             allocs_by_budget.setdefault(str(row["budget_id"]), []).append(row)
 
-        expenses = await self._load_user_transactions(user, access_token, transaction_type="expense")
+        transactions = await self._load_user_transactions(user, access_token)
         items = [
             self._build_budget_response(
-                b, allocs_by_budget.get(str(b["id"]), []), expenses
+                b, allocs_by_budget.get(str(b["id"]), []), transactions
             )
             for b in budget_rows
         ]
@@ -507,9 +509,9 @@ class FinanceService:
                 "user_id": f"eq.{user.id}",
             },
         )
-        expenses = await self._load_user_transactions(user, access_token, transaction_type="expense")
+        transactions = await self._load_user_transactions(user, access_token)
         return self._build_budget_response(
-            rows[0], allocs if isinstance(allocs, list) else [], expenses
+            rows[0], allocs if isinstance(allocs, list) else [], transactions
         )
 
     async def update_budget(
@@ -714,6 +716,7 @@ class FinanceService:
         *,
         transaction_type: TransactionType | None = None,
         category_name: str | None = None,
+        search: str | None = None,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
     ) -> list[TransactionResponse]:
@@ -724,8 +727,6 @@ class FinanceService:
         }
         if transaction_type:
             params["type"] = f"eq.{transaction_type}"
-        if category_name:
-            params["category_name"] = f"eq.{category_name.strip()}"
 
         rows = await self._request(
             "GET",
@@ -737,17 +738,39 @@ class FinanceService:
         if not isinstance(rows, list):
             raise FinanceServiceError("Finance service returned an invalid response.")
         parsed = [TransactionResponse.model_validate(r) for r in rows]
+
+        def _utc(dt: datetime) -> datetime:
+            return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+        if category_name and category_name.strip():
+            cat_term = category_name.strip().casefold()
+            parsed = [
+                t
+                for t in parsed
+                if cat_term in t.category_name.casefold()
+                or (t.description is not None and cat_term in t.description.casefold())
+            ]
+        if search and search.strip():
+            search_term = search.strip().casefold()
+            parsed = [
+                t
+                for t in parsed
+                if search_term in t.category_name.casefold()
+                or (t.description is not None and search_term in t.description.casefold())
+            ]
         if date_from:
-            parsed = [t for t in parsed if t.occurred_at >= date_from]
+            norm_from = _utc(date_from)
+            parsed = [t for t in parsed if _utc(t.occurred_at) >= norm_from]
         if date_to:
-            parsed = [t for t in parsed if t.occurred_at <= date_to]
+            norm_to = _utc(date_to)
+            parsed = [t for t in parsed if _utc(t.occurred_at) <= norm_to]
         return parsed
 
     @staticmethod
     def _build_budget_response(
         budget_row: dict[str, Any],
         alloc_rows: list[dict[str, Any]],
-        expenses: list[TransactionResponse],
+        transactions: list[TransactionResponse],
     ) -> BudgetResponse:
         total_amt = _q(budget_row["total_amount"])
         p_start = (
@@ -761,10 +784,39 @@ class FinanceService:
             else None
         )
 
+        needs_keywords = frozenset(
+            {
+                "food",
+                "groceries",
+                "grocery",
+                "rent",
+                "housing",
+                "utilities",
+                "electricity",
+                "water",
+                "internet",
+                "health",
+                "healthcare",
+                "medical",
+                "medicine",
+                "transport",
+                "commute",
+                "fuel",
+                "education",
+                "insurance",
+                "bills",
+                "emi",
+                "loan",
+            }
+        )
+        alloc_names = {str(a["category_name"]).casefold() for a in alloc_rows}
+
         spent_by_cat: dict[str, Decimal] = {}
         total_spent = Decimal("0.00")
+        period_income = Decimal("0.00")
         budget_currency = str(budget_row["currency"])
-        for tx in expenses:
+
+        for tx in transactions:
             if tx.currency != budget_currency:
                 continue
             tx_date = tx.occurred_at.date()
@@ -773,26 +825,65 @@ class FinanceService:
             if p_end and tx_date > p_end:
                 continue
             amt = _q(tx.amount)
+            if tx.type == "income":
+                period_income += amt
+                continue
+
             total_spent += amt
-            key = tx.category_name.casefold()
-            spent_by_cat[key] = spent_by_cat.get(key, Decimal("0.00")) + amt
+            raw_key = tx.category_name.casefold()
+            if raw_key in alloc_names and raw_key != "savings":
+                target_key = raw_key
+            elif "needs" in alloc_names or "wants" in alloc_names:
+                is_need = raw_key in needs_keywords or any(kw in raw_key for kw in needs_keywords)
+                if is_need and "needs" in alloc_names:
+                    target_key = "needs"
+                elif not is_need and "wants" in alloc_names:
+                    target_key = "wants"
+                elif "needs" in alloc_names:
+                    target_key = "needs"
+                else:
+                    target_key = "wants"
+            else:
+                target_key = raw_key
+            spent_by_cat[target_key] = spent_by_cat.get(target_key, Decimal("0.00")) + amt
 
         allocations: list[BudgetAllocationUtilization] = []
         for a in alloc_rows:
             cat_name = str(a["category_name"])
+            cat_key = cat_name.casefold()
             alloc_amt = _q(a["allocated_amount"])
-            cat_spent = spent_by_cat.get(cat_name.casefold(), Decimal("0.00"))
-            allocations.append(
-                BudgetAllocationUtilization(
-                    id=a.get("id"),
-                    category_name=cat_name,
-                    percentage=_q(a["percentage"]),
-                    allocated_amount=alloc_amt,
-                    spent_amount=cat_spent,
-                    remaining_amount=(alloc_amt - cat_spent).quantize(MONEY_QUANTUM),
-                    percentage_used=_pct(cat_spent, alloc_amt),
+            if cat_key == "savings":
+                retained = (
+                    max(Decimal("0.00"), period_income - total_spent)
+                    if period_income > Decimal("0.00")
+                    else max(Decimal("0.00"), total_amt - total_spent)
+                ).quantize(MONEY_QUANTUM)
+                allocations.append(
+                    BudgetAllocationUtilization(
+                        id=a.get("id"),
+                        category_name=cat_name,
+                        percentage=_q(a["percentage"]),
+                        allocated_amount=alloc_amt,
+                        spent_amount=retained,
+                        remaining_amount=max(Decimal("0.00"), alloc_amt - retained).quantize(
+                            MONEY_QUANTUM
+                        ),
+                        percentage_used=_pct(retained, alloc_amt),
+                    )
                 )
-            )
+            else:
+                cat_spent = spent_by_cat.get(cat_key, Decimal("0.00"))
+                allocations.append(
+                    BudgetAllocationUtilization(
+                        id=a.get("id"),
+                        category_name=cat_name,
+                        percentage=_q(a["percentage"]),
+                        allocated_amount=alloc_amt,
+                        spent_amount=cat_spent,
+                        remaining_amount=(alloc_amt - cat_spent).quantize(MONEY_QUANTUM),
+                        percentage_used=_pct(cat_spent, alloc_amt),
+                    )
+                )
 
         return BudgetResponse(
             id=budget_row["id"],

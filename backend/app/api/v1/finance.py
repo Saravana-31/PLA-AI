@@ -129,6 +129,7 @@ async def list_transactions(
     offset: int = Query(default=0, ge=0),
     type: TransactionType | None = Query(default=None),
     category_name: str | None = Query(default=None, max_length=80),
+    search: str | None = Query(default=None, max_length=120),
     date_from: datetime | None = Query(default=None),
     date_to: datetime | None = Query(default=None),
     authenticated: AuthenticatedRequest = Depends(get_authenticated_request),
@@ -141,6 +142,7 @@ async def list_transactions(
             offset=offset,
             transaction_type=type,
             category_name=category_name,
+            search=search,
             date_from=date_from,
             date_to=date_to,
         )

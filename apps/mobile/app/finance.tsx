@@ -83,13 +83,18 @@ export default function FinanceScreen() {
   const [budgets, setBudgets] = useState<BudgetRecord[]>([]);
   const [goals, setGoals] = useState<GoalRecord[]>([]);
 
-  // Dashboard date filters
+  // Dashboard date filters (draft inputs vs applied complete dates)
+  const [dashFromInput, setDashFromInput] = useState("");
+  const [dashToInput, setDashToInput] = useState("");
   const [dashFrom, setDashFrom] = useState("");
   const [dashTo, setDashTo] = useState("");
 
   // Transaction filters & form
   const [txTypeFilter, setTxTypeFilter] = useState<"all" | TransactionType>("all");
+  const [txCatInput, setTxCatInput] = useState("");
   const [txCatFilter, setTxCatFilter] = useState("");
+  const [txDateFromInput, setTxDateFromInput] = useState("");
+  const [txDateToInput, setTxDateToInput] = useState("");
   const [txDateFrom, setTxDateFrom] = useState("");
   const [txDateTo, setTxDateTo] = useState("");
   const [showTxForm, setShowTxForm] = useState(false);
@@ -180,6 +185,32 @@ export default function FinanceScreen() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // Debounce category search so typing does not reload on every character
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const trimmed = txCatInput.trim();
+      if (trimmed !== txCatFilter) {
+        setTxCatFilter(trimmed);
+        setTxOffset(0);
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [txCatFilter, txCatInput]);
+
+  const handleDateFilterChange = (
+    rawValue: string,
+    setInput: (val: string) => void,
+    setApplied: (val: string) => void,
+    resetOffset = false,
+  ) => {
+    setInput(rawValue);
+    const trimmed = rawValue.trim();
+    if (trimmed === "" || /^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      setApplied(trimmed);
+      if (resetOffset) setTxOffset(0);
+    }
+  };
 
   const handleSaveTransaction = async () => {
     if (submitting) return;
@@ -559,7 +590,7 @@ export default function FinanceScreen() {
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
           {success ? <Text style={styles.successText}>{success}</Text> : null}
 
-          {loading ? (
+          {loading && !dashboard ? (
             <LoadingIndicator label="Loading personal finance..." />
           ) : (
             <>
@@ -569,16 +600,30 @@ export default function FinanceScreen() {
                   <View style={styles.rowGap}>
                     <Input
                       label="From (YYYY-MM-DD)"
-                      onChangeText={setDashFrom}
+                      onChangeText={(v) => handleDateFilterChange(v, setDashFromInput, setDashFrom)}
                       placeholder="YYYY-MM-DD"
-                      value={dashFrom}
+                      value={dashFromInput}
                     />
                     <Input
                       label="To (YYYY-MM-DD)"
-                      onChangeText={setDashTo}
+                      onChangeText={(v) => handleDateFilterChange(v, setDashToInput, setDashTo)}
                       placeholder="YYYY-MM-DD"
-                      value={dashTo}
+                      value={dashToInput}
                     />
+                    {(dashFromInput || dashToInput) ? (
+                      <Button
+                        onPress={() => {
+                          setDashFromInput("");
+                          setDashToInput("");
+                          setDashFrom("");
+                          setDashTo("");
+                        }}
+                        size="sm"
+                        variant="ghost"
+                      >
+                        Clear Dates
+                      </Button>
+                    ) : null}
                   </View>
 
                   <View style={styles.metricsGrid}>
@@ -840,29 +885,26 @@ export default function FinanceScreen() {
                         ))}
                       </View>
                       <Input
-                        label="Category"
-                        onChangeText={(v) => {
-                          setTxCatFilter(v);
-                          setTxOffset(0);
-                        }}
-                        placeholder="Filter by category"
-                        value={txCatFilter}
+                        label="Category or description"
+                        onChangeText={setTxCatInput}
+                        placeholder="Search by category or description"
+                        value={txCatInput}
                       />
                       <Input
                         label="From (YYYY-MM-DD)"
-                        onChangeText={(v) => {
-                          setTxDateFrom(v);
-                          setTxOffset(0);
-                        }}
-                        value={txDateFrom}
+                        onChangeText={(v) =>
+                          handleDateFilterChange(v, setTxDateFromInput, setTxDateFrom, true)
+                        }
+                        placeholder="YYYY-MM-DD"
+                        value={txDateFromInput}
                       />
                       <Input
                         label="To (YYYY-MM-DD)"
-                        onChangeText={(v) => {
-                          setTxDateTo(v);
-                          setTxOffset(0);
-                        }}
-                        value={txDateTo}
+                        onChangeText={(v) =>
+                          handleDateFilterChange(v, setTxDateToInput, setTxDateTo, true)
+                        }
+                        placeholder="YYYY-MM-DD"
+                        value={txDateToInput}
                       />
                     </View>
                   </Card>

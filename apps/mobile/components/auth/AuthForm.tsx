@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 import { Link } from "expo-router";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { useAuth } from "../../contexts/AuthContext";
-import { Button, Card, Input } from "../ui";
+import { AmbientBackground, Button, Card, Input } from "../ui";
 
 interface AuthFormProps {
   mode: "login" | "register";
@@ -51,8 +51,9 @@ export function AuthForm({ mode }: AuthFormProps) {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={styles.keyboard}
+      style={[styles.keyboard, { backgroundColor: colors.background }]}
     >
+      <AmbientBackground />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Card style={styles.card}>
           <View style={styles.heading}>

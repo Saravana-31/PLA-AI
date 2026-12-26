@@ -1,9 +1,14 @@
 import type { ReactNode } from "react";
 import { Tabs } from "expo-router";
-import { Brain, Files, House, MessagesSquare } from "lucide-react-native";
 import { View } from "react-native";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { ProfileMenuButton } from "../../components/navigation/ProfileMenuButton";
+import {
+  AssistantIcon,
+  DocumentsIcon,
+  MemoryIcon,
+  WorkspaceIcon,
+} from "../../components/ui/ModuleIcons";
 
 export default function TabLayout() {
   return (
@@ -21,28 +26,42 @@ export default function TabLayout() {
         },
         headerTintColor: colors.text,
         headerShadowVisible: false,
-        tabBarActiveTintColor: colors.primary,
+        tabBarActiveTintColor: colors.text,
         tabBarInactiveTintColor: colors.muted,
         tabBarHideOnKeyboard: true,
         tabBarStyle: {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
+          position: "absolute",
+          bottom: 14,
+          left: 14,
+          right: 14,
+          height: 64,
+          borderRadius: 24,
+          backgroundColor: "rgba(12, 12, 22, 0.92)",
+          borderTopWidth: 1,
+          borderWidth: 1,
+          borderColor: "rgba(139, 92, 246, 0.35)",
           paddingTop: spacing.xs,
+          paddingBottom: spacing.xs,
+          elevation: 12,
+          shadowColor: colors.primary,
+          shadowOpacity: 0.25,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: 8 },
         },
         tabBarLabelStyle: {
           fontFamily: typography.fontFamily.native,
-          fontSize: typography.caption.fontSize,
+          fontSize: 11,
+          fontWeight: "600",
         },
-        tabBarItemStyle: { paddingVertical: spacing.xs },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
+          title: "Workspace",
           tabBarIcon: ({ color, focused }) => (
             <TabIcon focused={focused}>
-              <House color={color} size={20} />
+              <WorkspaceIcon active={focused} color={color} size={20} />
             </TabIcon>
           ),
         }}
@@ -53,7 +72,7 @@ export default function TabLayout() {
           title: "Assistant",
           tabBarIcon: ({ color, focused }) => (
             <TabIcon focused={focused}>
-              <MessagesSquare color={color} size={20} />
+              <AssistantIcon active={focused} color={color} size={20} />
             </TabIcon>
           ),
         }}
@@ -64,7 +83,7 @@ export default function TabLayout() {
           title: "Memory",
           tabBarIcon: ({ color, focused }) => (
             <TabIcon focused={focused}>
-              <Brain color={color} size={20} />
+              <MemoryIcon active={focused} color={color} size={20} />
             </TabIcon>
           ),
         }}
@@ -75,7 +94,7 @@ export default function TabLayout() {
           title: "Documents",
           tabBarIcon: ({ color, focused }) => (
             <TabIcon focused={focused}>
-              <Files color={color} size={20} />
+              <DocumentsIcon active={focused} color={color} size={20} />
             </TabIcon>
           ),
         }}
@@ -91,9 +110,11 @@ function TabIcon({ children, focused }: { children: ReactNode; focused: boolean 
         alignItems: "center",
         justifyContent: "center",
         borderRadius: radius.md,
-        backgroundColor: focused ? colors.elevated : "transparent",
-        minWidth: 42,
-        minHeight: 28,
+        backgroundColor: focused ? "rgba(139, 92, 246, 0.22)" : "transparent",
+        borderWidth: focused ? 1 : 0,
+        borderColor: focused ? "rgba(168, 85, 247, 0.45)" : "transparent",
+        minWidth: 44,
+        minHeight: 30,
       }}
     >
       {children}

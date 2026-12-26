@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
-import { Button, Card, Input } from "../ui";
+import { AmbientBackground, Button, Card, Input } from "../ui";
 import { getBrowserSupabaseClient } from "../../lib/supabase/browser";
 
 type AuthMode = "login" | "register";
@@ -92,8 +92,53 @@ export function AuthForm({ mode }: AuthFormProps) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
-      <Card className="w-full max-w-md" style={{ padding: spacing["2xl"] }}>
+    <main
+      className="relative flex min-h-screen items-center justify-center px-4 py-12"
+      style={{ backgroundColor: colors.background }}
+    >
+      <AmbientBackground intensity="hero" />
+      <div className="pla-page-enter relative z-10 grid w-full max-w-5xl grid-cols-1 items-center gap-10 lg:grid-cols-12">
+        <div className="hidden space-y-5 lg:col-span-6 lg:block">
+          <span
+            className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-widest"
+            style={{
+              borderColor: "rgba(139, 92, 246, 0.45)",
+              backgroundColor: "rgba(139, 92, 246, 0.12)",
+              color: colors.secondary,
+            }}
+          >
+            PLA-AI Platform
+          </span>
+          <h2
+            style={{
+              color: colors.text,
+              fontSize: typography.hero.fontSize,
+              fontWeight: typography.hero.fontWeight,
+              lineHeight: 1.08,
+              letterSpacing: "-0.03em",
+            }}
+          >
+            One intelligent workspace.{" "}
+            <span
+              style={{
+                backgroundImage: `linear-gradient(135deg, ${colors.primaryBright}, ${colors.accent})`,
+                WebkitBackgroundClip: "text",
+                WebkitTextFillColor: "transparent",
+              }}
+            >
+              Infinite possibilities.
+            </span>
+          </h2>
+          <p className="max-w-md text-base leading-relaxed" style={{ color: colors.muted }}>
+            Private document intelligence, cited conversational AI, structured personal memory, and
+            personal finance—unified under your authenticated workspace.
+          </p>
+        </div>
+
+        <Card
+          className="w-full max-w-md justify-self-center lg:col-span-6"
+          style={{ padding: spacing["2xl"], borderColor: "rgba(139, 92, 246, 0.35)" }}
+        >
         <div className="mb-7 space-y-2">
           <Link
             className="inline-flex min-h-11 items-center rounded-md focus-visible:outline focus-visible:outline-2"
@@ -200,7 +245,8 @@ export function AuthForm({ mode }: AuthFormProps) {
             {isRegister ? "Sign in" : "Create account"}
           </Link>
         </p>
-      </Card>
+        </Card>
+      </div>
     </main>
   );
 }

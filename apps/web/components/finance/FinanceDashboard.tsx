@@ -130,75 +130,76 @@ export function FinanceDashboard({ refreshToken, onNavigateTab }: FinanceDashboa
         />
       ) : (
         <>
-          {/* KPI Summary Cards */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-              gap: spacing.md,
-            }}
-          >
-            <Card>
-              <div style={{ fontSize: typography.caption.fontSize, color: colors.muted }}>
-                Current Balance ({data.currency})
+          {/* Asymmetric Bento KPI Overview */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <div className="glass-highlight rounded-2xl p-6 lg:col-span-6">
+              <div style={{ fontSize: typography.caption.fontSize, color: colors.secondary }}>
+                Net Balance · {data.currency}
               </div>
               <div
                 style={{
-                  marginTop: spacing.xs,
-                  fontSize: "1.6rem",
-                  fontWeight: 700,
+                  marginTop: spacing.sm,
+                  fontSize: "2.25rem",
+                  fontWeight: 800,
+                  letterSpacing: "-0.02em",
                   color: Number(data.current_balance) >= 0 ? colors.text : colors.error,
                 }}
               >
                 {formatMoney(data.current_balance, data.currency)}
               </div>
-            </Card>
-            <Card>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontSize: typography.caption.fontSize,
-                  color: colors.muted,
-                }}
-              >
-                <ArrowUpRight color={colors.success} size={14} /> Total Income
+              <div style={{ marginTop: spacing.xs, fontSize: typography.caption.fontSize, color: colors.muted }}>
+                Computed from {data.currency}-scoped transactions
               </div>
-              <div
-                style={{
-                  marginTop: spacing.xs,
-                  fontSize: "1.6rem",
-                  fontWeight: 700,
-                  color: colors.success,
-                }}
-              >
-                {formatMoney(data.total_income, data.currency)}
-              </div>
-            </Card>
-            <Card>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontSize: typography.caption.fontSize,
-                  color: colors.muted,
-                }}
-              >
-                <ArrowDownRight color={colors.error} size={14} /> Total Expenses
-              </div>
-              <div
-                style={{
-                  marginTop: spacing.xs,
-                  fontSize: "1.6rem",
-                  fontWeight: 700,
-                  color: colors.error,
-                }}
-              >
-                {formatMoney(data.total_expenses, data.currency)}
-              </div>
-            </Card>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-6">
+              <Card variant="elevated">
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: typography.caption.fontSize,
+                    color: colors.muted,
+                  }}
+                >
+                  <ArrowUpRight color={colors.success} size={14} /> Total Income
+                </div>
+                <div
+                  style={{
+                    marginTop: spacing.xs,
+                    fontSize: "1.5rem",
+                    fontWeight: 700,
+                    color: colors.success,
+                  }}
+                >
+                  {formatMoney(data.total_income, data.currency)}
+                </div>
+              </Card>
+              <Card variant="elevated">
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: typography.caption.fontSize,
+                    color: colors.muted,
+                  }}
+                >
+                  <ArrowDownRight color={colors.error} size={14} /> Total Expenses
+                </div>
+                <div
+                  style={{
+                    marginTop: spacing.xs,
+                    fontSize: "1.5rem",
+                    fontWeight: 700,
+                    color: colors.error,
+                  }}
+                >
+                  {formatMoney(data.total_expenses, data.currency)}
+                </div>
+              </Card>
+            </div>
           </div>
 
           {/* Monthly Chart + Category Breakdown */}

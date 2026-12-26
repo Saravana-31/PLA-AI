@@ -435,3 +435,66 @@ def test_bill_extract_endpoint():
         files={"file": ("receipt.png", b"\x89PNG\r\n\x1a\n", "image/png")},
     )
     assert img_resp.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_transaction_search_and_monthly_needs_wants_savings_budget_deduction():
+    user = VerifiedUser(id=str(uuid4()), email="user@example.com")
+    budget_id = uuid4()
+    now = "2027-01-01T00:00:00+00:00"
+    rest = AsyncMock()
+    service = FinanceService(Settings(), rest=rest)
+
+    # 1. Case-insensitive partial search across category_name and description
+    rest.request.return_value = [
+        {**_tx_row(user.id, tx_type="expense", amount="120.00", category="Food"), "description": "Lunch at cafe"},
+        {**_tx_row(user.id, tx_type="expense", amount="80.00", category="Travel"), "description": "Metro ticket"},
+    ]
+    by_cat = await service.list_transactions(user, "tok", category_name="food")
+    assert by_cat.total == 1
+    assert by_cat.items[0].category_name == "Food"
+
+    by_desc = await service.list_transactions(user, "tok", search="metro")
+    assert by_desc.total == 1
+    assert by_desc.items[0].category_name == "Travel"
+
+    # 2. Monthly budget (2027-01-01 to 2027-01-31): Needs, Wants, and Savings reflection
+    rest.request.side_effect = [
+        [
+            {
+                "id": str(budget_id),
+                "user_id": user.id,
+                "name": "Jan 2027 Plan",
+                "total_amount": "2000.00",
+                "currency": "INR",
+                "period_start": "2027-01-01",
+                "period_end": "2027-01-31",
+                "is_active": True,
+                "created_at": now,
+                "updated_at": now,
+            }
+        ],
+        [
+            {"id": str(uuid4()), "user_id": user.id, "budget_id": str(budget_id), "category_name": "Needs", "percentage": "50.00", "allocated_amount": "1000.00"},
+            {"id": str(uuid4()), "user_id": user.id, "budget_id": str(budget_id), "category_name": "Wants", "percentage": "30.00", "allocated_amount": "600.00"},
+            {"id": str(uuid4()), "user_id": user.id, "budget_id": str(budget_id), "category_name": "Savings", "percentage": "20.00", "allocated_amount": "400.00"},
+        ],
+        [
+            _tx_row(user.id, tx_type="income", amount="2000.00", category="Salary", occurred_at="2027-01-02T10:00:00+00:00"),
+            _tx_row(user.id, tx_type="expense", amount="300.00", category="Food", occurred_at="2027-01-10T10:00:00+00:00"),
+            _tx_row(user.id, tx_type="expense", amount="200.00", category="Shopping", occurred_at="2027-01-15T10:00:00+00:00"),
+            # Outside Jan 2027 -> must NOT deduct from Jan budget
+            _tx_row(user.id, tx_type="expense", amount="999.00", category="Food", occurred_at="2027-02-01T10:00:00+00:00"),
+        ],
+    ]
+    budgets = await service.list_budgets(user, "tok")
+    jan = budgets.items[0]
+    assert jan.spent_amount == Decimal("500.00")
+    assert jan.remaining_amount == Decimal("1500.00")
+    by_alloc = {a.category_name: a for a in jan.allocations}
+    assert by_alloc["Needs"].spent_amount == Decimal("300.00")
+    assert by_alloc["Needs"].remaining_amount == Decimal("700.00")
+    assert by_alloc["Wants"].spent_amount == Decimal("200.00")
+    assert by_alloc["Wants"].remaining_amount == Decimal("400.00")
+    # Remaining income (2000 - 500 = 1500) reflected in Savings
+    assert by_alloc["Savings"].spent_amount == Decimal("1500.00")

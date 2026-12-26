@@ -30,12 +30,24 @@ const sizes: Record<ButtonSize, CSSProperties> = {
 
 const variants: Record<ButtonVariant, CSSProperties> = {
   primary: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-    color: colors.background,
+    background: `linear-gradient(135deg, ${colors.primary} 0%, ${colors.primaryBright} 100%)`,
+    borderColor: "rgba(255, 255, 255, 0.22)",
+    color: colors.text,
+    boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 28px -8px rgba(139, 92, 246, 0.6)",
   },
-  secondary: { backgroundColor: colors.elevated, borderColor: colors.border, color: colors.text },
-  outline: { backgroundColor: "transparent", borderColor: colors.border, color: colors.secondary },
+  secondary: {
+    backgroundColor: "rgba(24, 24, 39, 0.65)",
+    backdropFilter: "blur(12px)",
+    borderColor: "rgba(255, 255, 255, 0.12)",
+    color: colors.text,
+    boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.08)",
+  },
+  outline: {
+    backgroundColor: "rgba(16, 16, 28, 0.35)",
+    backdropFilter: "blur(8px)",
+    borderColor: "rgba(165, 180, 252, 0.25)",
+    color: colors.secondary,
+  },
   ghost: { backgroundColor: "transparent", borderColor: "transparent", color: colors.secondary },
 };
 

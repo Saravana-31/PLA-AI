@@ -1,166 +1,190 @@
 import { useRouter } from "expo-router";
-import { Brain, Files, ListTodo, MessagesSquare, Plus, Upload } from "lucide-react-native";
+import { ArrowRight, ShieldCheck, Sparkles, Upload } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { colors, spacing, typography } from "@pla-ai/design-tokens";
-import { Badge, Button, Card, EmptyState } from "../../components/ui";
+import { Badge, Button, Card, GlassPanel } from "../../components/ui";
 import { PageContainer } from "../../components/layout/PageContainer";
-import { PageHeading } from "../../components/layout/PageHeading";
-
-const quickLinks = [
-  {
-    title: "AI Assistant",
-    description: "A private assistant experience, planned for a future release.",
-    icon: MessagesSquare,
-    route: "/assistant",
-  },
-  {
-    title: "Personal Memory",
-    description: "A personal knowledge space, planned for a future release.",
-    icon: Brain,
-    route: "/memory",
-  },
-  {
-    title: "Documents",
-    description: "Document organization is planned for a future release.",
-    icon: Files,
-    route: "/documents",
-  },
-  {
-    title: "Productivity",
-    description: "Tasks and schedules are planned for a future release.",
-    icon: ListTodo,
-    route: "/productivity",
-  },
-] as const;
+import {
+  AssistantIcon,
+  DocumentsIcon,
+  FinanceIcon,
+  MemoryIcon,
+  PlaBrandMark,
+} from "../../components/ui/ModuleIcons";
 
 export default function HomeScreen() {
   const router = useRouter();
 
   return (
     <PageContainer>
-      <View style={styles.welcome}>
-        <Badge variant="info" showDot>
-          Personal intelligence workspace
-        </Badge>
-        <PageHeading
-          title="Welcome to PLA-AI"
-          description="A calm place for your personal knowledge, documents, and everyday thinking. The workspace is taking shape."
-        />
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Quick access</Text>
-        <View style={styles.cardRow}>
-          {quickLinks.slice(0, 2).map((item) => (
-            <QuickAccessCard key={item.title} {...item} onPress={() => router.push(item.route)} />
-          ))}
+      {/* Featured Hero Glass Panel */}
+      <GlassPanel variant="highlight">
+        <View style={styles.heroHeader}>
+          <View style={styles.brandRow}>
+            <PlaBrandMark size={28} />
+            <Badge showDot variant="info">
+              PLA-AI Workspace
+            </Badge>
+          </View>
+          <AssistantIcon active size={24} />
         </View>
-        <View style={styles.cardRow}>
-          {quickLinks.slice(2).map((item) => (
-            <QuickAccessCard key={item.title} {...item} onPress={() => router.push(item.route)} />
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Recent activity</Text>
-        <Card>
-          <EmptyState
-            title="No activity yet"
-            description="Your recent activity will appear here after you start using PLA-AI."
-          />
-        </Card>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Quick actions</Text>
-        <View style={styles.actions}>
+        <Text style={styles.heroTitle}>
+          One intelligent workspace.{"\n"}
+          <Text style={styles.heroAccent}>Infinite possibilities.</Text>
+        </Text>
+        <Text style={styles.heroSubtitle}>
+          Private document intelligence, cited AI chat, structured personal memory, and personal
+          finance—secured by Supabase RLS.
+        </Text>
+        <View style={styles.heroActions}>
           <Button
-            leadingIcon={<MessagesSquare color={colors.background} size={18} />}
+            leadingIcon={<Sparkles color={colors.text} size={16} />}
             onPress={() => router.push("/assistant")}
-            style={styles.actionButton}
+            trailingIcon={<ArrowRight color={colors.text} size={16} />}
           >
             Open Assistant
           </Button>
           <Button
-            leadingIcon={<Plus color={colors.secondary} size={18} />}
-            onPress={() => router.push("/memory")}
-            style={styles.actionButton}
-            variant="secondary"
-          >
-            Add Memory
-          </Button>
-          <Button
-            leadingIcon={<Upload color={colors.secondary} size={18} />}
+            leadingIcon={<Upload color={colors.secondary} size={16} />}
             onPress={() => router.push("/documents")}
-            style={styles.actionButton}
             variant="secondary"
           >
             Upload Document
           </Button>
         </View>
-        <Text style={styles.helper}>
-          Memory and document actions are not available until those features are introduced.
-        </Text>
+      </GlassPanel>
+
+      {/* Asymmetric Bento Row: Finance + Documents */}
+      <View style={styles.bentoRow}>
+        <Card
+          accessibilityLabel="Open Personal Finance"
+          onPress={() => router.push("/finance")}
+          style={styles.bentoCard}
+          variant="interactive"
+        >
+          <View style={styles.bentoTop}>
+            <FinanceIcon active size={22} />
+            <Badge variant="success">Active</Badge>
+          </View>
+          <Text style={styles.cardTitle}>Personal Finance</Text>
+          <Text style={styles.cardDesc}>Balances, budgets, goals & bill parsing.</Text>
+        </Card>
+
+        <Card
+          accessibilityLabel="Open Documents"
+          onPress={() => router.push("/documents")}
+          style={styles.bentoCard}
+          variant="interactive"
+        >
+          <View style={styles.bentoTop}>
+            <DocumentsIcon active size={22} />
+            <Badge variant="success">Active</Badge>
+          </View>
+          <Text style={styles.cardTitle}>Documents</Text>
+          <Text style={styles.cardDesc}>PDF & TXT ingestion with citations.</Text>
+        </Card>
       </View>
+
+      {/* Full-Width Memory Bento Tile */}
+      <Card
+        accessibilityLabel="Open Personal Memory"
+        onPress={() => router.push("/memory")}
+        variant="interactive"
+      >
+        <View style={styles.bentoTop}>
+          <View style={styles.brandRow}>
+            <MemoryIcon active size={22} />
+            <Text style={styles.cardTitle}>Structured Personal Memory</Text>
+          </View>
+          <Badge variant="success">Active</Badge>
+        </View>
+        <Text style={styles.cardDesc}>
+          Review entity-grouped facts, verify source excerpts, and control what the assistant
+          remembers.
+        </Text>
+      </Card>
+
+      {/* Security Footer Glass Panel */}
+      <GlassPanel variant="secondary">
+        <View style={styles.securityRow}>
+          <ShieldCheck color={colors.success} size={20} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>Zero-Trust Row Level Security</Text>
+            <Text style={styles.cardDesc}>
+              All personal data is scoped to your verified Supabase identity.
+            </Text>
+          </View>
+        </View>
+      </GlassPanel>
     </PageContainer>
   );
 }
 
-function QuickAccessCard({
-  title,
-  description,
-  icon: Icon,
-  onPress,
-}: {
-  title: string;
-  description: string;
-  icon: typeof MessagesSquare;
-  onPress: () => void;
-}) {
-  return (
-    <Card
-      accessibilityLabel={`Open ${title}`}
-      onPress={onPress}
-      style={styles.quickCard}
-      variant="interactive"
-    >
-      <Icon color={colors.primary} size={22} />
-      <Text style={styles.quickTitle}>{title}</Text>
-      <Text style={styles.quickDescription}>{description}</Text>
-      <Badge variant="neutral">Planned</Badge>
-    </Card>
-  );
-}
-
 const styles = StyleSheet.create({
-  welcome: { gap: spacing.md },
-  section: { gap: spacing.md },
-  sectionTitle: {
-    color: colors.secondary,
+  heroHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: spacing.sm,
+  },
+  brandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  heroTitle: {
+    color: colors.text,
+    fontFamily: typography.fontFamily.native,
+    fontSize: 28,
+    fontWeight: "800",
+    lineHeight: 34,
+    letterSpacing: -0.5,
+  },
+  heroAccent: {
+    color: colors.primaryBright,
+  },
+  heroSubtitle: {
+    color: colors.muted,
+    fontFamily: typography.fontFamily.native,
+    fontSize: typography.body.fontSize,
+    lineHeight: 20,
+    marginTop: spacing.xs,
+  },
+  heroActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  bentoRow: {
+    flexDirection: "row",
+    gap: spacing.md,
+  },
+  bentoCard: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  bentoTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: spacing.xs,
+  },
+  cardTitle: {
+    color: colors.text,
     fontFamily: typography.fontFamily.native,
     fontSize: typography.heading3.fontSize,
     fontWeight: typography.heading3.fontWeight,
   },
-  cardRow: { flexDirection: "row", gap: spacing.md },
-  quickCard: { flex: 1, gap: spacing.sm },
-  quickTitle: {
-    color: colors.text,
-    fontFamily: typography.fontFamily.native,
-    fontSize: typography.body.fontSize,
-    fontWeight: typography.heading3.fontWeight,
-  },
-  quickDescription: {
+  cardDesc: {
     color: colors.muted,
     fontFamily: typography.fontFamily.native,
     fontSize: typography.caption.fontSize,
-    lineHeight: typography.caption.fontSize * 1.5,
+    lineHeight: 17,
   },
-  actions: { gap: spacing.sm },
-  actionButton: { width: "100%" },
-  helper: {
-    color: colors.muted,
-    fontFamily: typography.fontFamily.native,
-    fontSize: typography.caption.fontSize,
+  securityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
   },
 });

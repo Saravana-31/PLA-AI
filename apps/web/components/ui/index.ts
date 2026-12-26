@@ -1,4 +1,7 @@
+export { AmbientBackground } from "./AmbientBackground";
 export { Avatar } from "./Avatar";
+export { GlassPanel } from "./GlassPanel";
+export type { GlassPanelProps, GlassSurfaceVariant } from "./GlassPanel";
 export type { AvatarProps, AvatarSize } from "./Avatar";
 export { Badge } from "./Badge";
 export type { BadgeProps, BadgeVariant } from "./Badge";

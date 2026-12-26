@@ -17,10 +17,10 @@ export interface CardProps {
   style?: CSSProperties;
 }
 
-const variantStyles: Record<CardVariant, CSSProperties> = {
-  default: { backgroundColor: colors.surface },
-  elevated: { backgroundColor: colors.elevated },
-  interactive: { backgroundColor: colors.surface, borderColor: colors.primary },
+const variantStyles: Record<CardVariant, string> = {
+  default: "glass-primary",
+  elevated: "glass-secondary",
+  interactive: "glass-highlight",
 };
 
 export function Card({
@@ -47,16 +47,14 @@ export function Card({
     <div
       aria-disabled={isInteractive ? disabled || undefined : undefined}
       aria-label={isInteractive ? accessibilityLabel : undefined}
-      className={`border ${canPress ? "cursor-pointer transition-colors hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" : ""} ${isInteractive && disabled ? "cursor-not-allowed opacity-50" : ""} ${className}`}
+      className={`${variantStyles[variant]} ${canPress ? "pla-card-interactive cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" : ""} ${isInteractive && disabled ? "cursor-not-allowed opacity-50" : ""} ${className}`}
       onClick={canPress ? onPress : undefined}
       onKeyDown={canPress ? handleKeyDown : undefined}
       role={isInteractive ? "button" : undefined}
       style={{
         padding: spacing.lg,
-        borderRadius: radius.lg,
-        borderColor: colors.border,
+        borderRadius: radius.xl,
         fontFamily: typography.fontFamily.web,
-        ...variantStyles[variant],
         ...(canPress ? { outlineColor: colors.primary } : {}),
         ...style,
       }}

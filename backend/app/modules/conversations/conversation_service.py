@@ -64,11 +64,13 @@ class ConversationService:
         provider: ChatCompletionProvider,
         rest: SupabaseRestService | None = None,
         service_role_client: SupabaseServiceRoleClient | None = None,
+        memory_service: Any | None = None,
     ) -> None:
         self._settings = settings
         self._model_manager = model_manager
         self._rest = rest or SupabaseRestService(settings)
         self._service_role_client = service_role_client or SupabaseServiceRoleClient(settings)
+        self._memory = memory_service
         self._retrieval = RetrievalService(settings, model_manager, self._rest)
         self._context = ContextAssemblyService(
             settings.rag_max_context_tokens,
@@ -488,6 +490,33 @@ class ConversationService:
 
         model = await run_in_threadpool(self._model_manager.get_model)
         assembled = self._context.assemble(chunks, model.tokenizer)
+
+        structured_memories: list[dict[str, Any]] | None = None
+        if self._memory is not None:
+            try:
+                memories = await self._memory.retrieve_relevant_memories(
+                    user,
+                    access_token,
+                    retrieval_query,
+                )
+                if memories:
+                    structured_memories = [
+                        {
+                            "subject": m.subject_name,
+                            "predicate": m.predicate,
+                            "object": m.object_value,
+                            "category": m.fact_category,
+                            "verification_status": m.verification_status,
+                            "valid_from": m.valid_from.isoformat() if m.valid_from else None,
+                            "valid_until": m.valid_until.isoformat() if m.valid_until else None,
+                            "source_reference": m.source_reference,
+                            "source_excerpt": m.sources[0].source_excerpt if m.sources else None,
+                        }
+                        for m in memories
+                    ]
+            except Exception as error:
+                logger.warning("Structured memory retrieval degraded: %s", type(error).__name__)
+
         try:
             answer, cited_sources = await self._answers.generate(
                 question,
@@ -497,6 +526,7 @@ class ConversationService:
                 resolved_query=retrieval_query,
                 identifier_matches=identifier_payloads,
                 evidence_note=evidence_note,
+                structured_memories=structured_memories,
             )
         except AnswerGenerationError as error:
             raise ConversationServiceError(str(error), error.status_code) from error

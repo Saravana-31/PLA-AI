@@ -154,3 +154,21 @@ Keep each token value defined only once in the shared package.
 Semantic color choices are success `#34D399` (green), warning `#FBBF24`
 (amber), error `#F87171` (red), and information `#60A5FA` (blue). These distinct
 hues are intended to remain recognizable against the dark surfaces.
+
+
+## Personal Memory and Structured Knowledge (Task 08)
+
+Task 08 extends the RAG pipeline with a user-controlled structured knowledge layer backed by Supabase PostgreSQL (`202612260001_create_personal_memory.sql`) with Row Level Security enabled on all five tables:
+
+- `knowledge_entities`: Canonical entities (extensible types, Tamil/English Unicode NFC normalization, conservative alias matching).
+- `knowledge_facts`: Subject-predicate-object claims (both entity-to-value and entity-to-entity) with verification lifecycle (`pending_review`, `confirmed`, `rejected`, `archived`, `conflicted`), temporal bounds (`valid_from`, `valid_until`, `source_date`), and audit history in `metadata.audit_log`.
+- `entity_relationships`: Canonical entity-to-entity links referencing their backing `fact_id` (`on delete cascade`) to avoid divergent duplicate state.
+- `memory_sources`: Provenance records linking each fact to its originating document chunk (`document_id`, `chunk_id`, `page_number`) or conversation message (`conversation_id`, `message_id`) and exact `source_excerpt`.
+- `memory_extraction_jobs`: Asynchronous extraction tracking with `content_hash` deduplication.
+
+### Backend & UI Integration
+
+- `backend/app/modules/memory/`: `extraction_service.py` (Pydantic-validated LLM extraction reusing `ChatCompletionProvider`), `normalization.py` (conservative entity matching, deterministic duplicate/conflict detection, temporal parsing), and `memory_service.py` (lifecycle CRUD, conflict resolution, bounded RAG retrieval).
+- `backend/app/api/v1/memories.py`: Authenticated `/api/v1/memories` endpoints.
+- `backend/app/rag/generation/answer_service.py` & `conversation_service.py`: Knowledge-aware RAG that distinguishes `confirmed`, `pending_review`, and `conflicted` memories alongside hybrid document retrieval.
+- `apps/web/components/memory/MemoryWorkspace.tsx` & `apps/mobile/app/(tabs)/memory.tsx`: Cross-platform Memory dashboard, list, filters, detail inspection, provenance view, conflict resolution, and lifecycle actions.

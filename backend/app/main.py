@@ -5,6 +5,7 @@ from app.api.v1.auth import router as auth_router
 from app.api.v1.conversations import router as conversations_router
 from app.api.v1.documents import router as documents_router
 from app.api.v1.health import router as health_router
+from app.api.v1.memories import router as memories_router
 from app.api.v1.profile import router as profile_router
 from app.core.config import Settings, get_settings
 from app.core.security import JWKSCache
@@ -12,6 +13,8 @@ from app.rag.embeddings.model_manager import EmbeddingModelManager
 from app.services.auth_service import AuthService
 from app.modules.documents.document_service import DocumentService
 from app.modules.conversations.conversation_service import ConversationService
+from app.modules.memory.extraction_service import KnowledgeExtractionService
+from app.modules.memory.memory_service import MemoryService
 from app.rag.generation.providers import create_llm_provider
 from app.services.profile_service import ProfileService
 
@@ -34,10 +37,14 @@ def create_app(
     application.state.profile_service = profile_service or ProfileService(app_settings)
     application.state.document_service = DocumentService(app_settings)
     application.state.embedding_model_manager = EmbeddingModelManager(app_settings)
+    llm_provider = create_llm_provider(app_settings)
+    application.state.memory_service = MemoryService(app_settings)
+    application.state.knowledge_extraction_service = KnowledgeExtractionService(llm_provider)
     application.state.conversation_service = ConversationService(
         app_settings,
         application.state.embedding_model_manager,
-        create_llm_provider(app_settings),
+        llm_provider,
+        memory_service=application.state.memory_service,
     )
 
     application.add_middleware(
@@ -52,6 +59,7 @@ def create_app(
     application.include_router(profile_router, prefix="/api/v1/profile")
     application.include_router(documents_router, prefix="/api/v1/documents")
     application.include_router(conversations_router, prefix="/api/v1/conversations")
+    application.include_router(memories_router, prefix="/api/v1/memories")
     return application
 
 

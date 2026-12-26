@@ -163,6 +163,26 @@ class Settings(BaseSettings):
         le=20,
         validation_alias="CONVERSATION_HISTORY_MESSAGES",
     )
+    memory_auto_extract_documents: bool = Field(
+        default=True,
+        validation_alias="MEMORY_AUTO_EXTRACT_DOCUMENTS",
+    )
+    memory_auto_extract_conversations: bool = Field(
+        default=False,
+        validation_alias="MEMORY_AUTO_EXTRACT_CONVERSATIONS",
+    )
+    memory_extraction_batch_size: int = Field(
+        default=5,
+        ge=1,
+        le=20,
+        validation_alias="MEMORY_EXTRACTION_BATCH_SIZE",
+    )
+    memory_retrieval_limit: int = Field(
+        default=8,
+        ge=1,
+        le=20,
+        validation_alias="MEMORY_RETRIEVAL_LIMIT",
+    )
 
     @model_validator(mode="after")
     def validate_document_pipeline_settings(self) -> "Settings":

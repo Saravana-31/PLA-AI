@@ -1,9 +1,10 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 
 from app.core.dependencies import AuthenticatedRequest, get_authenticated_request
 from app.modules.conversations.conversation_service import ConversationServiceError
+from app.modules.memory.extraction_service import compute_content_hash
 from app.schemas.conversation import (
     ConversationCreate,
     ConversationDetailResponse,
@@ -75,6 +76,7 @@ async def send_message(
     conversation_id: UUID,
     payload: MessageCreate,
     request: Request,
+    background_tasks: BackgroundTasks,
     authenticated: AuthenticatedRequest = Depends(get_authenticated_request),
 ) -> SendMessageResponse:
     try:
@@ -99,6 +101,33 @@ async def send_message(
         user_message, message, sources, retrieval = result
     except ConversationServiceError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+
+    settings = request.app.state.settings
+    if getattr(settings, "memory_auto_extract_conversations", False):
+        mem_service = getattr(request.app.state, "memory_service", None)
+        extractor = getattr(request.app.state, "knowledge_extraction_service", None)
+        if mem_service is not None and extractor is not None:
+            async def _extract_user_message() -> None:
+                job = await mem_service.create_extraction_job(
+                    authenticated.user,
+                    authenticated.access_token,
+                    source_type="conversation",
+                    source_id=user_message.id,
+                    content_hash=compute_content_hash([user_message.content]),
+                )
+                if job.status == "pending":
+                    await mem_service.run_conversation_extraction_job(
+                        authenticated.user,
+                        authenticated.access_token,
+                        job_id=job.id,
+                        conversation_id=conversation_id,
+                        message_id=user_message.id,
+                        message_content=user_message.content,
+                        extractor=extractor,
+                    )
+
+            background_tasks.add_task(_extract_user_message)
+
     return SendMessageResponse(
         user_message=user_message,
         message=message,

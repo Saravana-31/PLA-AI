@@ -62,6 +62,7 @@ function ProtectedNavigator() {
       <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
       <Stack.Screen name="profile" options={{ title: "Profile", headerRight: () => null }} />
       <Stack.Screen name="settings" options={{ title: "Settings" }} />
+      <Stack.Screen name="finance" options={{ title: "Finance" }} />
       <Stack.Screen name="productivity" options={{ title: "Productivity" }} />
       <Stack.Screen name="design-system" options={{ title: "UI Component System" }} />
       <Stack.Screen name="design-foundation" options={{ title: "Design Foundation" }} />

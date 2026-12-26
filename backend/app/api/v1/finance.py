@@ -1,7 +1,8 @@
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+import fitz
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 
 from app.core.dependencies import AuthenticatedRequest, get_authenticated_request
 from app.modules.finance.finance_service import FinanceServiceError
@@ -400,3 +401,58 @@ async def delete_goal(
     if not deleted:
         raise HTTPException(status_code=404, detail="Goal was not found.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/bills/extract")
+async def extract_bill_text(
+    file: UploadFile = File(...),
+    _authenticated: AuthenticatedRequest = Depends(get_authenticated_request),
+) -> dict[str, str]:
+    data = await file.read(10 * 1024 * 1024 + 1)
+    await file.close()
+    if not data:
+        raise HTTPException(status_code=400, detail="The uploaded bill file is empty.")
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Bill file exceeds 10 MB limit.")
+
+    filename = (file.filename or "bill").strip()
+    lower = filename.lower()
+    if lower.endswith(".pdf") or data[:5] == b"%PDF-":
+        if b"%PDF-" not in data[:1024]:
+            raise HTTPException(status_code=400, detail="The uploaded file is not a valid PDF.")
+        try:
+            with fitz.open(stream=data, filetype="pdf") as doc:
+                if doc.needs_pass:
+                    raise HTTPException(
+                        status_code=400, detail="Password-protected PDF bills are not supported."
+                    )
+                if doc.page_count == 0:
+                    raise HTTPException(status_code=400, detail="The PDF bill contains no pages.")
+                text = "\n".join(page.get_text("text") for page in doc).strip()
+        except HTTPException:
+            raise
+        except (fitz.FileDataError, fitz.EmptyFileError, RuntimeError, ValueError) as error:
+            raise HTTPException(status_code=400, detail="The uploaded PDF bill is malformed.") from error
+        if not text:
+            raise HTTPException(
+                status_code=422,
+                detail="This PDF contains no selectable text. Paste the receipt text manually.",
+            )
+        return {"extracted_text": text[:10_000], "filename": filename}
+
+    if lower.endswith(".txt"):
+        try:
+            decoded = data.decode("utf-8-sig", errors="strict")
+        except UnicodeDecodeError as error:
+            raise HTTPException(status_code=400, detail="Text bill must be UTF-8 encoded.") from error
+        if "\x00" in decoded:
+            raise HTTPException(status_code=400, detail="The text bill contains binary data.")
+        text = decoded.strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="The uploaded text bill is empty.")
+        return {"extracted_text": text[:10_000], "filename": filename}
+
+    raise HTTPException(
+        status_code=422,
+        detail="Image OCR is not supported. Upload a selectable-text PDF or UTF-8 TXT bill, or paste receipt text.",
+    )

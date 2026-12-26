@@ -16,6 +16,7 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  Wallet,
   X,
 } from "lucide-react";
 import { colors, radius, typography } from "@pla-ai/design-tokens";
@@ -27,6 +28,7 @@ const navigationItems = [
   { label: "Assistant", href: "/assistant", icon: MessagesSquare },
   { label: "Memory", href: "/memory", icon: Brain },
   { label: "Documents", href: "/documents", icon: Files },
+  { label: "Finance", href: "/finance", icon: Wallet },
   { label: "Productivity", href: "/productivity", icon: ListTodo },
   { label: "Settings", href: "/settings", icon: Settings },
 ] as const;
@@ -36,6 +38,7 @@ const pageTitles: Record<string, string> = {
   "/assistant": "Assistant",
   "/memory": "Memory",
   "/documents": "Documents",
+  "/finance": "Finance",
   "/productivity": "Productivity",
   "/settings": "Settings",
   "/profile": "Profile",

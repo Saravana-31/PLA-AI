@@ -359,3 +359,79 @@ def test_all_19_finance_endpoints_and_edge_cases():
     mock_rest.request.side_effect = None
     mock_rest.request.return_value = [{"id": goal_id}]
     assert client.delete(f"/api/v1/finance/goals/{goal_id}").status_code == 204
+
+
+def test_bill_extract_endpoint():
+    import fitz
+
+    app = create_app(Settings())
+    unauth_client = TestClient(app)
+    assert (
+        unauth_client.post(
+            "/api/v1/finance/bills/extract",
+            files={"file": ("receipt.txt", b"Total 10", "text/plain")},
+        ).status_code
+        == 401
+    )
+
+    user = VerifiedUser(id=str(uuid4()), email="user@example.com")
+    app.dependency_overrides[get_authenticated_request] = lambda: AuthenticatedRequest(
+        user=user, access_token="tok"
+    )
+    client = TestClient(app)
+
+    # TXT bill extraction succeeds
+    txt_resp = client.post(
+        "/api/v1/finance/bills/extract",
+        files={"file": ("receipt.txt", b"Fresh Mart\nGRAND TOTAL Rs. 450.00\n2026-12-20", "text/plain")},
+    )
+    assert txt_resp.status_code == 200
+    assert "450.00" in txt_resp.json()["extracted_text"]
+
+    # Valid PDF bill extraction succeeds
+    pdf_doc = fitz.open()
+    page = pdf_doc.new_page()
+    page.insert_text((72, 72), "Electric Bill\nAmount Payable: Rs. 1250.00")
+    pdf_bytes = pdf_doc.tobytes()
+    pdf_doc.close()
+    pdf_resp = client.post(
+        "/api/v1/finance/bills/extract",
+        files={"file": ("bill.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert pdf_resp.status_code == 200
+    assert "1250.00" in pdf_resp.json()["extracted_text"]
+
+    # Empty, oversized, malformed PDF, binary TXT, and image OCR rejection
+    assert (
+        client.post(
+            "/api/v1/finance/bills/extract",
+            files={"file": ("empty.txt", b"", "text/plain")},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/v1/finance/bills/extract",
+            files={"file": ("huge.txt", b"a" * (10 * 1024 * 1024 + 5), "text/plain")},
+        ).status_code
+        == 413
+    )
+    assert (
+        client.post(
+            "/api/v1/finance/bills/extract",
+            files={"file": ("bad.pdf", b"%PDF-corrupt", "application/pdf")},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/v1/finance/bills/extract",
+            files={"file": ("bin.txt", b"abc\x00def", "text/plain")},
+        ).status_code
+        == 400
+    )
+    img_resp = client.post(
+        "/api/v1/finance/bills/extract",
+        files={"file": ("receipt.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+    )
+    assert img_resp.status_code == 422

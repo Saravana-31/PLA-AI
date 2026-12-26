@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.auth import router as auth_router
 from app.api.v1.conversations import router as conversations_router
 from app.api.v1.documents import router as documents_router
+from app.api.v1.finance import router as finance_router
 from app.api.v1.health import router as health_router
 from app.api.v1.memories import router as memories_router
 from app.api.v1.profile import router as profile_router
@@ -13,6 +14,7 @@ from app.rag.embeddings.model_manager import EmbeddingModelManager
 from app.services.auth_service import AuthService
 from app.modules.documents.document_service import DocumentService
 from app.modules.conversations.conversation_service import ConversationService
+from app.modules.finance.finance_service import FinanceService
 from app.modules.memory.extraction_service import KnowledgeExtractionService
 from app.modules.memory.memory_service import MemoryService
 from app.rag.generation.providers import create_llm_provider
@@ -39,6 +41,7 @@ def create_app(
     application.state.embedding_model_manager = EmbeddingModelManager(app_settings)
     llm_provider = create_llm_provider(app_settings)
     application.state.memory_service = MemoryService(app_settings)
+    application.state.finance_service = FinanceService(app_settings)
     application.state.knowledge_extraction_service = KnowledgeExtractionService(llm_provider)
     application.state.conversation_service = ConversationService(
         app_settings,
@@ -60,6 +63,7 @@ def create_app(
     application.include_router(documents_router, prefix="/api/v1/documents")
     application.include_router(conversations_router, prefix="/api/v1/conversations")
     application.include_router(memories_router, prefix="/api/v1/memories")
+    application.include_router(finance_router, prefix="/api/v1/finance")
     return application
 
 

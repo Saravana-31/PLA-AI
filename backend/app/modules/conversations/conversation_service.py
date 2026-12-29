@@ -65,12 +65,14 @@ class ConversationService:
         rest: SupabaseRestService | None = None,
         service_role_client: SupabaseServiceRoleClient | None = None,
         memory_service: Any | None = None,
+        finance_service: Any | None = None,
     ) -> None:
         self._settings = settings
         self._model_manager = model_manager
         self._rest = rest or SupabaseRestService(settings)
         self._service_role_client = service_role_client or SupabaseServiceRoleClient(settings)
         self._memory = memory_service
+        self._finance = finance_service
         self._retrieval = RetrievalService(settings, model_manager, self._rest)
         self._context = ContextAssemblyService(
             settings.rag_max_context_tokens,
@@ -225,6 +227,7 @@ class ConversationService:
         query_intent_used: str | None = None
         ambiguity_detected = False
         direct_source_references: list[SourceReference] | None = None
+        proposed_transaction = None
 
         if greeting is not None:
             chunks = []
@@ -270,39 +273,72 @@ class ConversationService:
                     filters=filters,
                 )
         else:
-            bounded_history = self._bounded_history(history, 6000)
-            analysis = self._query_understanding.analyze(
+            from app.modules.finance.nl_parser import parse_transaction_intent
+
+            available_categories: list[str] | None = None
+            if self._finance is not None:
+                try:
+                    cat_res = await self._finance.list_categories(user, access_token)
+                    available_categories = [c.name for c in cat_res.items]
+                except Exception:
+                    available_categories = None
+
+            proposed_transaction = parse_transaction_intent(
                 content,
-                history=bounded_history,
-                configured_mode=self._settings.effective_retrieval_mode,
+                available_categories=available_categories,
             )
-            retrieval_query = analysis.resolved_query
-            if self._settings.query_reformulation_enabled and bounded_history:
-                reformulated = await self._query_reformulation.reformulate(
-                    content,
-                    bounded_history,
+            if proposed_transaction is not None:
+                chunks = []
+                answer = GeneratedAnswer(
+                    answer=(
+                        f"I've drafted a {proposed_transaction.type} of "
+                        f"{proposed_transaction.currency} {proposed_transaction.amount} "
+                        f"for {proposed_transaction.description} ({proposed_transaction.category_name}). "
+                        "Please review and confirm below to save it."
+                    ),
+                    sufficient_evidence=True,
+                    source_ids=[],
                 )
-                if reformulated and reformulated != content:
-                    retrieval_query = reformulated
-                    analysis = analysis.model_copy(update={"resolved_query": reformulated})
-            (
-                chunks,
-                answer,
-                cited_sources,
-                context_source_count,
-                retrieval_mode_used,
-                query_intent_used,
-                ambiguity_detected,
-                direct_source_references,
-            ) = await self._retrieve_and_generate(
-                user,
-                access_token,
-                retrieval_query=retrieval_query,
-                question=content,
-                history=bounded_history,
-                filters=filters,
-                analysis=analysis,
-            )
+                cited_sources = []
+                context_source_count = 0
+                retrieval_mode_used = self._settings.effective_retrieval_mode
+                query_intent_used = "finance_log_draft"
+                ambiguity_detected = False
+                direct_source_references = None
+            else:
+                bounded_history = self._bounded_history(history, 6000)
+                analysis = self._query_understanding.analyze(
+                    content,
+                    history=bounded_history,
+                    configured_mode=self._settings.effective_retrieval_mode,
+                )
+                retrieval_query = analysis.resolved_query
+                if self._settings.query_reformulation_enabled and bounded_history:
+                    reformulated = await self._query_reformulation.reformulate(
+                        content,
+                        bounded_history,
+                    )
+                    if reformulated and reformulated != content:
+                        retrieval_query = reformulated
+                        analysis = analysis.model_copy(update={"resolved_query": reformulated})
+                (
+                    chunks,
+                    answer,
+                    cited_sources,
+                    context_source_count,
+                    retrieval_mode_used,
+                    query_intent_used,
+                    ambiguity_detected,
+                    direct_source_references,
+                ) = await self._retrieve_and_generate(
+                    user,
+                    access_token,
+                    retrieval_query=retrieval_query,
+                    question=content,
+                    history=bounded_history,
+                    filters=filters,
+                    analysis=analysis,
+                )
 
         if direct_source_references is not None:
             source_references = direct_source_references
@@ -335,10 +371,14 @@ class ConversationService:
             query_intent=query_intent_used,
             ambiguity_detected=ambiguity_detected,
         )
-        assistant_metadata = {
+        assistant_metadata: dict[str, Any] = {
             "sources": [source.model_dump(mode="json") for source in source_references],
             "retrieval": retrieval.model_dump(mode="json"),
         }
+        if proposed_transaction is not None:
+            assistant_metadata["proposed_transaction"] = proposed_transaction.model_dump(
+                mode="json"
+            )
         records = await self._append_exchange(
             {
                 "p_conversation_id": str(conversation_id),
@@ -517,6 +557,31 @@ class ConversationService:
             except Exception as error:
                 logger.warning("Structured memory retrieval degraded: %s", type(error).__name__)
 
+        finance_context: dict[str, Any] | None = None
+        if self._finance is not None:
+            from app.modules.finance.nl_parser import is_finance_query
+
+            if is_finance_query(question) or is_finance_query(retrieval_query):
+                try:
+                    dashboard = await self._finance.get_dashboard(
+                        user,
+                        access_token,
+                        recent_limit=8,
+                    )
+                    budgets_res = await self._finance.list_budgets(user, access_token)
+                    alerts_res = await self._finance.get_budget_alerts(user, access_token)
+                    finance_context = {
+                        "dashboard": dashboard.model_dump(mode="json"),
+                        "active_budgets": [
+                            b.model_dump(mode="json")
+                            for b in budgets_res.items
+                            if b.is_active
+                        ][:5],
+                        "alerts": [a.model_dump(mode="json") for a in alerts_res.items][:10],
+                    }
+                except Exception as error:
+                    logger.warning("Finance context retrieval degraded: %s", type(error).__name__)
+
         try:
             answer, cited_sources = await self._answers.generate(
                 question,
@@ -527,6 +592,7 @@ class ConversationService:
                 identifier_matches=identifier_payloads,
                 evidence_note=evidence_note,
                 structured_memories=structured_memories,
+                finance_context=finance_context,
             )
         except AnswerGenerationError as error:
             raise ConversationServiceError(str(error), error.status_code) from error

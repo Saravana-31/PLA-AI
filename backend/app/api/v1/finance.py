@@ -15,6 +15,7 @@ from app.schemas.finance import (
     CategoryListResponse,
     CategoryResponse,
     CategoryUpdate,
+    FinanceAlertsResponse,
     FinanceDashboardResponse,
     GoalCreate,
     GoalListResponse,
@@ -45,6 +46,20 @@ async def get_dashboard(
             date_from=date_from,
             date_to=date_to,
             recent_limit=recent_limit,
+        )
+    except FinanceServiceError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+
+
+@router.get("/alerts", response_model=FinanceAlertsResponse)
+async def get_finance_alerts(
+    request: Request,
+    authenticated: AuthenticatedRequest = Depends(get_authenticated_request),
+) -> FinanceAlertsResponse:
+    try:
+        return await request.app.state.finance_service.get_budget_alerts(
+            authenticated.user,
+            authenticated.access_token,
         )
     except FinanceServiceError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error

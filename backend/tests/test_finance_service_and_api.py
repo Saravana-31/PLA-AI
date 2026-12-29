@@ -498,3 +498,223 @@ async def test_transaction_search_and_monthly_needs_wants_savings_budget_deducti
     assert by_alloc["Wants"].remaining_amount == Decimal("400.00")
     # Remaining income (2000 - 500 = 1500) reflected in Savings
     assert by_alloc["Savings"].spent_amount == Decimal("1500.00")
+
+
+@pytest.mark.anyio
+async def test_budget_alerts_needs_wants_exceed_and_savings_shortfall():
+    user = VerifiedUser(id=str(uuid4()), email="user@example.com")
+    budget_id = uuid4()
+    now = "2027-01-01T00:00:00+00:00"
+    rest = AsyncMock()
+    service = FinanceService(Settings(), rest=rest)
+
+    rest.request.side_effect = [
+        [
+            {
+                "id": str(budget_id),
+                "user_id": user.id,
+                "name": "Jan 2027 Plan",
+                "total_amount": "2000.00",
+                "currency": "INR",
+                "period_start": "2027-01-01",
+                "period_end": "2027-01-31",
+                "is_active": True,
+                "created_at": now,
+                "updated_at": now,
+            }
+        ],
+        [
+            {"id": str(uuid4()), "user_id": user.id, "budget_id": str(budget_id), "category_name": "Needs", "percentage": "50.00", "allocated_amount": "1000.00"},
+            {"id": str(uuid4()), "user_id": user.id, "budget_id": str(budget_id), "category_name": "Wants", "percentage": "30.00", "allocated_amount": "600.00"},
+            {"id": str(uuid4()), "user_id": user.id, "budget_id": str(budget_id), "category_name": "Savings", "percentage": "20.00", "allocated_amount": "400.00"},
+        ],
+        [
+            _tx_row(user.id, tx_type="income", amount="2000.00", category="Salary", occurred_at="2027-01-02T10:00:00+00:00"),
+            _tx_row(user.id, tx_type="expense", amount="1150.00", category="Groceries", occurred_at="2027-01-10T10:00:00+00:00"),
+            _tx_row(user.id, tx_type="expense", amount="500.00", category="Shopping", occurred_at="2027-01-15T10:00:00+00:00"),
+        ],
+    ]
+    alerts_res = await service.get_budget_alerts(user, "tok")
+    by_cat = {a.category_name: a for a in alerts_res.items}
+    assert by_cat["Needs"].alert_type == "budget_exceeded"
+    assert by_cat["Needs"].severity == "critical"
+    assert by_cat["Needs"].difference_amount == Decimal("150.00")
+    assert by_cat["Wants"].alert_type == "budget_warning"
+    assert by_cat["Wants"].severity == "warning"
+    # Income 2000 - spent 1650 = 350 retained < 400 planned savings
+    assert by_cat["Savings"].alert_type == "savings_shortfall"
+    assert by_cat["Savings"].actual_amount == Decimal("350.00")
+    assert by_cat["Savings"].difference_amount == Decimal("50.00")
+
+    # Verify /api/v1/finance/alerts endpoint
+    from fastapi import FastAPI
+    from app.api.v1.finance import router as finance_router
+
+    mock_service = AsyncMock()
+    mock_service.get_budget_alerts.return_value = alerts_res
+    app = FastAPI()
+    app.include_router(finance_router, prefix="/api/v1/finance")
+    app.state.finance_service = mock_service
+    app.dependency_overrides[get_authenticated_request] = lambda: AuthenticatedRequest(
+        user=user, access_token="tok"
+    )
+    client = TestClient(app)
+    resp = client.get("/api/v1/finance/alerts")
+    assert resp.status_code == 200
+    assert len(resp.json()["items"]) == 3
+
+
+def test_nl_transaction_parser_and_finance_query_detection():
+    from app.modules.finance.nl_parser import is_finance_query, parse_transaction_intent
+
+    draft = parse_transaction_intent(
+        "I spent ₹240 on metro",
+        available_categories=["Food", "Transport", "Utilities"],
+    )
+    assert draft is not None
+    assert draft.type == "expense"
+    assert draft.amount == "240.00"
+    assert draft.currency == "INR"
+    assert draft.category_name == "Transport"
+    assert draft.description == "metro"
+
+    income_draft = parse_transaction_intent("Earned 5000 from freelance client")
+    assert income_draft is not None
+    assert income_draft.type == "income"
+    assert income_draft.amount == "5000.00"
+    assert income_draft.category_name == "Freelance"
+
+    # Questions must NOT trigger transaction creation drafts
+    assert parse_transaction_intent("How much did I spend on food?") is None
+    assert parse_transaction_intent("Should I spend 500 on shoes?") is None
+    assert is_finance_query("How much did I spend on food?") is True
+    assert is_finance_query("What is my current balance?") is True
+
+
+@pytest.mark.anyio
+async def test_finance_aware_assistant_drafts_transaction_and_reads_finance_context():
+    from app.modules.conversations.conversation_service import ConversationService
+    from app.schemas.finance import CategoryListResponse, FinanceAlertsResponse
+
+    user = VerifiedUser(id=str(uuid4()), email="user@example.com")
+    conv_id = uuid4()
+    req_id = uuid4()
+    now = "2027-01-01T00:00:00+00:00"
+
+    rest = AsyncMock()
+    rest.request.side_effect = [
+        [{"id": str(conv_id), "user_id": user.id, "title": "Finance chat", "created_at": now, "updated_at": now}],
+        [],
+        [],
+    ]
+    service_role_client = AsyncMock()
+    service_role_client.append_conversation_exchange.return_value = [
+        {
+            "id": str(uuid4()),
+            "user_id": user.id,
+            "conversation_id": str(conv_id),
+            "role": "user",
+            "content": "I spent ₹240 on metro",
+            "metadata": {},
+            "created_at": now,
+        },
+        {
+            "id": str(uuid4()),
+            "user_id": user.id,
+            "conversation_id": str(conv_id),
+            "role": "assistant",
+            "content": "I've drafted a expense of INR 240.00 for metro (Transport). Please review and confirm below to save it.",
+            "metadata": {
+                "sources": [],
+                "retrieval": {
+                    "result_count": 0,
+                    "context_source_count": 0,
+                    "top_k": 5,
+                    "similarity_threshold": 0.3,
+                    "sufficient_evidence": True,
+                    "retrieval_mode": "hybrid",
+                    "query_intent": "finance_log_draft",
+                    "ambiguity_detected": False,
+                },
+                "proposed_transaction": {
+                    "type": "expense",
+                    "amount": "240.00",
+                    "currency": "INR",
+                    "category_name": "Transport",
+                    "description": "metro",
+                    "occurred_at": now,
+                },
+            },
+            "created_at": now,
+        },
+    ]
+
+    finance_service = AsyncMock()
+    finance_service.list_categories.return_value = CategoryListResponse(items=[])
+    finance_service.get_budget_alerts.return_value = FinanceAlertsResponse(items=[])
+
+    provider = AsyncMock()
+    model_manager = AsyncMock()
+    svc = ConversationService(
+        Settings(),
+        model_manager,
+        provider,
+        rest=rest,
+        service_role_client=service_role_client,
+        finance_service=finance_service,
+    )
+
+    _, assistant_msg, _, _ = await svc.send_message(
+        user,
+        "tok",
+        conv_id,
+        req_id,
+        "I spent ₹240 on metro",
+    )
+    assert assistant_msg.metadata.proposed_transaction is not None
+    assert assistant_msg.metadata.proposed_transaction.amount == "240.00"
+    assert assistant_msg.metadata.proposed_transaction.category_name == "Transport"
+    # Never auto-creates transaction without explicit user confirmation
+    finance_service.create_transaction.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_answer_generation_allows_finance_context_with_nonempty_sources_and_empty_source_ids():
+    from app.rag.context_assembly import ContextSource
+    from app.rag.generation.answer_service import AnswerGenerationService
+
+    provider = AsyncMock()
+    provider.complete.side_effect = [
+        '{"answer":"Your current balance is INR 1500.00.","sufficient_evidence":true,"source_ids":[]}',
+        '{"answer":"Your current balance is INR 1500.00.","sufficient_evidence":true,"source_ids":["personal_finance_context"]}',
+    ]
+    svc = AnswerGenerationService(provider)
+    dummy_source = ContextSource(
+        source_id="source_1",
+        document_id=uuid4(),
+        document_title="Notes.txt",
+        page_number=1,
+        page_numbers=[1],
+        chunk_id=uuid4(),
+        content="Unrelated document chunk",
+    )
+    finance_ctx = {"dashboard": {"balance": "1500.00", "currency": "INR"}}
+
+    ans1, cited1 = await svc.generate(
+        "What is my balance?",
+        [],
+        [dummy_source],
+        finance_context=finance_ctx,
+    )
+    assert ans1.sufficient_evidence is True
+    assert cited1 == []
+
+    ans2, cited2 = await svc.generate(
+        "What is my balance?",
+        [],
+        [dummy_source],
+        finance_context=finance_ctx,
+    )
+    assert ans2.sufficient_evidence is True
+    assert ans2.source_ids == []
+    assert cited2 == []

@@ -13,9 +13,11 @@ import {
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { FileText, MessageSquarePlus, Send, Trash2 } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CheckCircle2, FileText, MessageSquarePlus, Send, Trash2, Wallet } from "lucide-react-native";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { useAuth } from "../../contexts/AuthContext";
+import { createTransaction } from "../../lib/finance-api";
 import { Button, Card, EmptyState, LoadingIndicator, Textarea } from "../../components/ui";
 
 interface ConversationSummary {
@@ -35,6 +37,16 @@ interface SourceReference {
   navigation_url?: string | null;
 }
 
+interface ProposedTransaction {
+  type: "income" | "expense";
+  amount: string;
+  currency: string;
+  category_name: string;
+  description: string;
+  occurred_at: string;
+  confidence_note?: string | null;
+}
+
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -45,6 +57,7 @@ interface ChatMessage {
     retrieval?: {
       ambiguity_detected?: boolean;
     };
+    proposed_transaction?: ProposedTransaction | null;
   };
 }
 
@@ -157,6 +170,8 @@ export default function AssistantScreen() {
   const { session } = useAuth();
   const router = useRouter();
   const headerHeight = useHeaderHeight();
+  const insets = useSafeAreaInsets();
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const messageScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const pendingRequest = useRef<{ content: string; id: string } | null>(null);
   const pendingConversationId = useRef<string | null>(null);
@@ -170,12 +185,49 @@ export default function AssistantScreen() {
   const [loadingConversation, setLoadingConversation] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [savingTxId, setSavingTxId] = useState<string | null>(null);
+  const [savedTxIds, setSavedTxIds] = useState<Record<string, boolean>>({});
+  const [dismissedTxIds, setDismissedTxIds] = useState<Record<string, boolean>>({});
+
+  const confirmProposedTransaction = useCallback(
+    async (messageId: string, tx: ProposedTransaction) => {
+      if (!session?.access_token) {
+        setError("You must be signed in to save a transaction.");
+        return;
+      }
+      setSavingTxId(messageId);
+      setError("");
+      try {
+        await createTransaction(session.access_token, {
+          type: tx.type,
+          amount: tx.amount,
+          currency: tx.currency,
+          category_name: tx.category_name,
+          description: tx.description,
+          occurred_at: tx.occurred_at,
+        });
+        setSavedTxIds((prev) => ({ ...prev, [messageId]: true }));
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "Could not save transaction.");
+      } finally {
+        setSavingTxId(null);
+      }
+    },
+    [session?.access_token],
+  );
 
   useEffect(() => {
-    const subscription = Keyboard.addListener("keyboardDidShow", () => {
+    const showSub = Keyboard.addListener("keyboardDidShow", () => {
+      setKeyboardVisible(true);
       messageScrollRef.current?.scrollToEnd({ animated: false });
     });
-    return () => subscription.remove();
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardVisible(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
   }, []);
 
   const openConversation = useCallback(
@@ -340,7 +392,12 @@ export default function AssistantScreen() {
       keyboardVerticalOffset={headerHeight}
       style={styles.screen}
     >
-      <View style={styles.container}>
+      <View
+        style={[
+          styles.container,
+          { paddingBottom: keyboardVisible ? spacing.md : 92 + insets.bottom },
+        ]}
+      >
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Conversations</Text>
           <Button
@@ -451,6 +508,64 @@ export default function AssistantScreen() {
                       Multiple conflicting records matched this identifier. Verify the cited
                       pages below.
                     </Text>
+                  ) : null}
+                  {message.role === "assistant" &&
+                  message.metadata?.proposed_transaction &&
+                  !dismissedTxIds[message.id] ? (
+                    <View style={styles.txProposalCard}>
+                      <View style={styles.txProposalHeader}>
+                        <View style={styles.txProposalLabelRow}>
+                          <Wallet color={colors.primary} size={14} />
+                          <Text style={styles.txProposalType}>
+                            DRAFT {message.metadata.proposed_transaction.type.toUpperCase()}
+                          </Text>
+                        </View>
+                        <Text style={styles.txProposalAmount}>
+                          {message.metadata.proposed_transaction.currency}{" "}
+                          {message.metadata.proposed_transaction.amount}
+                        </Text>
+                      </View>
+                      <Text style={styles.txProposalMeta}>
+                        {message.metadata.proposed_transaction.description} ·{" "}
+                        {message.metadata.proposed_transaction.category_name}
+                      </Text>
+                      {savedTxIds[message.id] ? (
+                        <View style={styles.txSavedRow}>
+                          <View style={styles.txProposalLabelRow}>
+                            <CheckCircle2 color={colors.success} size={14} />
+                            <Text style={styles.txSavedText}>Saved to Finance</Text>
+                          </View>
+                          <Pressable onPress={() => router.push("/finance")}>
+                            <Text style={styles.txViewLink}>View in Finance</Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <View style={styles.txProposalActions}>
+                          <Button
+                            disabled={savingTxId === message.id}
+                            onPress={() =>
+                              void confirmProposedTransaction(
+                                message.id,
+                                message.metadata.proposed_transaction!,
+                              )
+                            }
+                            size="sm"
+                          >
+                            {savingTxId === message.id ? "Saving..." : "Confirm & Save"}
+                          </Button>
+                          <Button
+                            disabled={savingTxId === message.id}
+                            onPress={() =>
+                              setDismissedTxIds((prev) => ({ ...prev, [message.id]: true }))
+                            }
+                            size="sm"
+                            variant="ghost"
+                          >
+                            Dismiss
+                          </Button>
+                        </View>
+                      )}
+                    </View>
                   ) : null}
                   {message.role === "assistant" && message.metadata?.sources?.length ? (
                     <View style={styles.sources}>
@@ -696,5 +811,65 @@ const styles = StyleSheet.create({
     fontSize: typography.caption.fontSize,
     lineHeight: 15,
     paddingTop: spacing.md,
+  },
+  txProposalCard: {
+    marginTop: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: "rgba(139, 92, 246, 0.35)",
+    backgroundColor: "rgba(139, 92, 246, 0.08)",
+    gap: spacing.xs,
+  },
+  txProposalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  txProposalLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  txProposalType: {
+    color: colors.primary,
+    fontFamily: typography.fontFamily.native,
+    fontSize: typography.caption.fontSize,
+    fontWeight: "700",
+  },
+  txProposalAmount: {
+    color: colors.text,
+    fontFamily: typography.fontFamily.native,
+    fontSize: typography.body.fontSize,
+    fontWeight: "700",
+  },
+  txProposalMeta: {
+    color: colors.muted,
+    fontFamily: typography.fontFamily.native,
+    fontSize: typography.caption.fontSize,
+  },
+  txProposalActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  txSavedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: spacing.xs,
+  },
+  txSavedText: {
+    color: colors.success,
+    fontFamily: typography.fontFamily.native,
+    fontSize: typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  txViewLink: {
+    color: colors.secondary,
+    fontFamily: typography.fontFamily.native,
+    fontSize: typography.caption.fontSize,
+    textDecorationLine: "underline",
   },
 });

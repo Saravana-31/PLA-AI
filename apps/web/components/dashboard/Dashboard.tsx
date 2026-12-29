@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ShieldCheck, Sparkles, Upload } from "lucide-react";
+import { AlertTriangle, ArrowRight, ShieldCheck, Sparkles, Upload } from "lucide-react";
 import { colors, radius, typography } from "@pla-ai/design-tokens";
 import { Badge, Button, GlassPanel } from "../ui";
+import type { FinanceAlertRecord, FinanceAlertsResponse } from "../../lib/finance/types";
 import {
   AssistantIcon,
   DocumentsIcon,
@@ -14,9 +16,50 @@ import {
 
 export function Dashboard() {
   const router = useRouter();
+  const [alerts, setAlerts] = useState<FinanceAlertRecord[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/finance/alerts", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<FinanceAlertsResponse>) : { items: [] }))
+      .then((data) => {
+        if (active && Array.isArray(data.items)) {
+          setAlerts(data.items);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="pla-page-enter space-y-6">
+      {alerts.length > 0 && (
+        <GlassPanel className="p-4" variant="secondary">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertTriangle aria-hidden="true" className="mt-0.5 shrink-0" color={colors.warning} size={18} />
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold" style={{ color: colors.text }}>
+                    Budget &amp; Savings Alerts ({alerts.length})
+                  </span>
+                  <Badge variant={alerts[0].severity === "critical" ? "error" : "warning"}>
+                    {alerts[0].category_name}
+                  </Badge>
+                </div>
+                <p className="text-xs" style={{ color: colors.muted }}>
+                  {alerts[0].message}
+                </p>
+              </div>
+            </div>
+            <Button onPress={() => router.push("/finance")} size="sm" variant="secondary">
+              Review in Finance
+            </Button>
+          </div>
+        </GlassPanel>
+      )}
       {/* Asymmetric 12-col Bento Hero */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Featured Hero + AI Assistant Spotlight (7 cols) */}

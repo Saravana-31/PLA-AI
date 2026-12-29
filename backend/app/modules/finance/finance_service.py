@@ -16,6 +16,8 @@ from app.schemas.finance import (
     CategoryListResponse,
     CategoryResponse,
     CategoryUpdate,
+    FinanceAlert,
+    FinanceAlertsResponse,
     FinanceDashboardResponse,
     GoalCreate,
     GoalListResponse,
@@ -901,6 +903,110 @@ class FinanceService:
             created_at=budget_row["created_at"],
             updated_at=budget_row["updated_at"],
         )
+
+    async def get_budget_alerts(
+        self,
+        user: VerifiedUser,
+        access_token: str,
+    ) -> FinanceAlertsResponse:
+        budgets_res = await self.list_budgets(user, access_token)
+        alerts: list[FinanceAlert] = []
+        for budget in budgets_res.items:
+            if not budget.is_active:
+                continue
+            for alloc in budget.allocations:
+                cat_key = alloc.category_name.casefold()
+                if alloc.allocated_amount <= Decimal("0.00"):
+                    continue
+                if cat_key == "savings":
+                    if alloc.spent_amount < alloc.allocated_amount:
+                        shortfall = (alloc.allocated_amount - alloc.spent_amount).quantize(
+                            MONEY_QUANTUM
+                        )
+                        severity = (
+                            "critical"
+                            if alloc.spent_amount <= Decimal("0.00")
+                            or alloc.percentage_used < Decimal("50.00")
+                            else "warning"
+                        )
+                        alerts.append(
+                            FinanceAlert(
+                                id=f"{budget.id}:savings:savings_shortfall",
+                                budget_id=budget.id,
+                                budget_name=budget.name,
+                                category_name=alloc.category_name,
+                                alert_type="savings_shortfall",
+                                severity=severity,
+                                currency=budget.currency,
+                                allocated_amount=alloc.allocated_amount,
+                                actual_amount=alloc.spent_amount,
+                                difference_amount=shortfall,
+                                percentage_used=alloc.percentage_used,
+                                message=(
+                                    f"Savings in '{budget.name}' dropped to {budget.currency} "
+                                    f"{alloc.spent_amount:,.2f} vs planned {budget.currency} "
+                                    f"{alloc.allocated_amount:,.2f} (short by {budget.currency} {shortfall:,.2f})."
+                                ),
+                                period_start=budget.period_start,
+                                period_end=budget.period_end,
+                            )
+                        )
+                else:
+                    pct = alloc.percentage_used
+                    if pct >= Decimal("100.00") or alloc.spent_amount > alloc.allocated_amount:
+                        excess = max(
+                            Decimal("0.00"), alloc.spent_amount - alloc.allocated_amount
+                        ).quantize(MONEY_QUANTUM)
+                        alerts.append(
+                            FinanceAlert(
+                                id=f"{budget.id}:{cat_key}:budget_exceeded",
+                                budget_id=budget.id,
+                                budget_name=budget.name,
+                                category_name=alloc.category_name,
+                                alert_type="budget_exceeded",
+                                severity="critical",
+                                currency=budget.currency,
+                                allocated_amount=alloc.allocated_amount,
+                                actual_amount=alloc.spent_amount,
+                                difference_amount=excess,
+                                percentage_used=pct,
+                                message=(
+                                    f"{alloc.category_name} spending in '{budget.name}' reached {pct}% "
+                                    f"({budget.currency} {alloc.spent_amount:,.2f} / {budget.currency} "
+                                    f"{alloc.allocated_amount:,.2f}), exceeding plan by {budget.currency} {excess:,.2f}."
+                                ),
+                                period_start=budget.period_start,
+                                period_end=budget.period_end,
+                            )
+                        )
+                    elif pct >= Decimal("80.00"):
+                        remaining = max(
+                            Decimal("0.00"), alloc.allocated_amount - alloc.spent_amount
+                        ).quantize(MONEY_QUANTUM)
+                        alerts.append(
+                            FinanceAlert(
+                                id=f"{budget.id}:{cat_key}:budget_warning",
+                                budget_id=budget.id,
+                                budget_name=budget.name,
+                                category_name=alloc.category_name,
+                                alert_type="budget_warning",
+                                severity="warning",
+                                currency=budget.currency,
+                                allocated_amount=alloc.allocated_amount,
+                                actual_amount=alloc.spent_amount,
+                                difference_amount=remaining,
+                                percentage_used=pct,
+                                message=(
+                                    f"{alloc.category_name} spending in '{budget.name}' is at {pct}% "
+                                    f"({budget.currency} {alloc.spent_amount:,.2f} / {budget.currency} "
+                                    f"{alloc.allocated_amount:,.2f}), with {budget.currency} {remaining:,.2f} left."
+                                ),
+                                period_start=budget.period_start,
+                                period_end=budget.period_end,
+                            )
+                        )
+        alerts.sort(key=lambda item: (0 if item.severity == "critical" else 1, item.budget_name, item.category_name))
+        return FinanceAlertsResponse(items=alerts)
 
     @staticmethod
     def _build_goal_response(row: dict[str, Any]) -> GoalResponse:

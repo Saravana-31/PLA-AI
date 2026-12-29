@@ -16,6 +16,9 @@ When structured_personal_memories are supplied:
 - Clearly label "pending_review" memories as unverified/pending review, never as settled facts.
 - If a memory is "conflicted", explicitly report the conflict and do not pick one side arbitrarily.
 - Respect temporal bounds (valid_from / valid_until) and distinguish historical facts from current ones.
+When personal_finance_context is supplied:
+- Use those verified financial totals, budgets, allocations (Needs, Wants, Savings), active alerts, and recent transactions to answer personal finance questions accurately.
+- Never invent transactions, balances, or budget amounts not present in personal_finance_context.
 If the sources and memories do not support an answer, clearly say the available documents are insufficient.
 Do not invent facts, identifiers, hall assignments, documents, page numbers, or citations.
 When exact identifier matches or structured table rows are supplied, verify that any requested attribute belongs to the exact matching identifier in the same row or record; if records conflict, report the ambiguity explicitly and do not pick one arbitrarily.
@@ -27,8 +30,7 @@ When response_language is supplied, restate the answer in that language and do n
 beyond the retrieved sources.
 Return only a JSON object with exactly these fields:
 {"answer":"string","sufficient_evidence":true,"source_ids":["source_1"]}
-Use only source_id values present in the supplied sources. If evidence is insufficient, set
-sufficient_evidence to false and source_ids to an empty array."""
+Use only source_id values present in retrieved_sources (never cite personal_finance_context or structured_personal_memories as source_ids). If answering from personal_finance_context or structured_personal_memories without using retrieved_sources, set sufficient_evidence to true and source_ids to []. If evidence is insufficient, set sufficient_evidence to false and source_ids to an empty array."""
 
 
 class GeneratedAnswer(BaseModel):
@@ -60,8 +62,9 @@ class AnswerGenerationService:
         identifier_matches: list[dict[str, Any]] | None = None,
         evidence_note: str | None = None,
         structured_memories: list[dict[str, Any]] | None = None,
+        finance_context: dict[str, Any] | None = None,
     ) -> tuple[GeneratedAnswer, list[ContextSource]]:
-        if not sources and not structured_memories:
+        if not sources and not structured_memories and not finance_context:
             localized_fallbacks = {
                 "Tamil": "உங்கள் ஆவணங்களில் இந்தக் கேள்விக்குப் பதிலளிக்கத் தேவையான தகவல் கிடைக்கவில்லை.",
                 "Kannada": "ನಿಮ್ಮ ದಾಖಲೆಗಳಲ್ಲಿ ಈ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರಿಸಲು ಸಾಕಷ್ಟು ಮಾಹಿತಿ இல்லை.",
@@ -86,6 +89,8 @@ class AnswerGenerationService:
         }
         if structured_memories:
             prompt_payload["structured_personal_memories"] = structured_memories
+        if finance_context:
+            prompt_payload["personal_finance_context"] = finance_context
         if resolved_query and resolved_query != question:
             prompt_payload["resolved_retrieval_query"] = resolved_query
         if identifier_matches:
@@ -111,15 +116,31 @@ class AnswerGenerationService:
             raise AnswerGenerationError("The AI provider returned an invalid answer.") from error
 
         source_map = {source.source_id: source for source in sources}
+        raw_source_ids = answer.source_ids
+        if finance_context or structured_memories:
+            ignored_pseudo_ids = {
+                "personal_finance_context",
+                "structured_personal_memories",
+                "finance_context",
+            }
+            raw_source_ids = [sid for sid in raw_source_ids if sid not in ignored_pseudo_ids]
         if (
-            len(answer.source_ids) != len(set(answer.source_ids))
-            or any(source_id not in source_map for source_id in answer.source_ids)
-            or (answer.sufficient_evidence and not answer.source_ids and bool(sources))
-            or (not answer.sufficient_evidence and answer.source_ids)
+            len(raw_source_ids) != len(set(raw_source_ids))
+            or any(source_id not in source_map for source_id in raw_source_ids)
+            or (
+                answer.sufficient_evidence
+                and not raw_source_ids
+                and bool(sources)
+                and not finance_context
+                and not structured_memories
+            )
+            or (not answer.sufficient_evidence and raw_source_ids)
         ):
             raise AnswerGenerationError("The AI provider returned invalid citations.")
 
-        cited_sources = [source_map[source_id] for source_id in answer.source_ids]
+        cited_sources = [source_map[source_id] for source_id in raw_source_ids]
+        if raw_source_ids != answer.source_ids:
+            answer = answer.model_copy(update={"source_ids": raw_source_ids})
         return answer, cited_sources
 
     @staticmethod

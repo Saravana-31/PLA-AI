@@ -92,11 +92,24 @@ class RetrievalMetadata(BaseModel):
     ambiguity_detected: bool = False
 
 
+class ProposedTransaction(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    type: Literal["income", "expense"]
+    amount: str
+    currency: str = "INR"
+    category_name: str
+    description: str
+    occurred_at: str
+    confidence_note: str | None = None
+
+
 class MessageMetadata(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     sources: list[SourceReference] = Field(default_factory=list)
     retrieval: RetrievalMetadata | None = None
+    proposed_transaction: ProposedTransaction | None = None
 
 
 class ConversationSummary(BaseModel):

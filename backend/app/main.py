@@ -48,6 +48,7 @@ def create_app(
         application.state.embedding_model_manager,
         llm_provider,
         memory_service=application.state.memory_service,
+        finance_service=application.state.finance_service,
     )
 
     application.add_middleware(

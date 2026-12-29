@@ -1,7 +1,10 @@
-import { useRouter } from "expo-router";
-import { ArrowRight, ShieldCheck, Sparkles, Upload } from "lucide-react-native";
+import { useCallback, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { AlertTriangle, ArrowRight, ShieldCheck, Sparkles, Upload } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { colors, spacing, typography } from "@pla-ai/design-tokens";
+import { useAuth } from "../../contexts/AuthContext";
+import { getFinanceAlerts, type FinanceAlertRecord } from "../../lib/finance-api";
 import { Badge, Button, Card, GlassPanel } from "../../components/ui";
 import { PageContainer } from "../../components/layout/PageContainer";
 import {
@@ -14,9 +17,44 @@ import {
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { session } = useAuth();
+  const [alerts, setAlerts] = useState<FinanceAlertRecord[]>([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      if (!session?.access_token) return undefined;
+      getFinanceAlerts(session.access_token)
+        .then((res) => {
+          if (active) setAlerts(res.items);
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }, [session?.access_token]),
+  );
 
   return (
     <PageContainer>
+      {alerts.length > 0 ? (
+        <Card
+          accessibilityLabel="Review budget and savings alerts"
+          onPress={() => router.push("/finance")}
+          variant="interactive"
+        >
+          <View style={styles.bentoTop}>
+            <View style={styles.brandRow}>
+              <AlertTriangle color={colors.warning} size={18} />
+              <Text style={styles.cardTitle}>Budget & Savings Alerts ({alerts.length})</Text>
+            </View>
+            <Badge variant={alerts[0].severity === "critical" ? "error" : "warning"}>
+              {alerts[0].category_name}
+            </Badge>
+          </View>
+          <Text style={styles.cardDesc}>{alerts[0].message}</Text>
+        </Card>
+      ) : null}
       {/* Featured Hero Glass Panel */}
       <GlassPanel variant="highlight">
         <View style={styles.heroHeader}>

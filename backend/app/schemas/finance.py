@@ -259,3 +259,29 @@ class GoalResponse(BaseModel):
 
 class GoalListResponse(BaseModel):
     items: list[GoalResponse]
+
+
+AlertSeverity = Literal["warning", "critical"]
+AlertType = Literal["budget_exceeded", "budget_warning", "savings_shortfall"]
+
+
+class FinanceAlert(BaseModel):
+    id: str
+    budget_id: UUID
+    budget_name: str
+    category_name: str
+    alert_type: AlertType
+    severity: AlertSeverity
+    currency: str
+    allocated_amount: Decimal
+    actual_amount: Decimal
+    difference_amount: Decimal
+    percentage_used: Decimal
+    message: str
+    period_start: date | None = None
+    period_end: date | None = None
+
+
+class FinanceAlertsResponse(BaseModel):
+    items: list[FinanceAlert]
+

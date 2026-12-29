@@ -150,3 +150,24 @@ export function isValidDecimalInput(value: string, { allowZero = false } = {}): 
   const num = Number(trimmed);
   return allowZero ? num >= 0 : num > 0;
 }
+
+export interface FinanceAlertRecord {
+  id: string;
+  budget_id: string;
+  budget_name: string;
+  category_name: string;
+  alert_type: "budget_exceeded" | "budget_warning" | "savings_shortfall";
+  severity: "warning" | "critical";
+  currency: string;
+  allocated_amount: string;
+  actual_amount: string;
+  difference_amount: string;
+  percentage_used: string;
+  message: string;
+  period_start: string | null;
+  period_end: string | null;
+}
+
+export interface FinanceAlertsResponse {
+  items: FinanceAlertRecord[];
+}

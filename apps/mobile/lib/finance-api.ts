@@ -411,6 +411,31 @@ export function deleteCategory(token: string, id: string) {
   return financeRequest<void>(token, `/categories/${id}`, { method: "DELETE" });
 }
 
+export interface FinanceAlertRecord {
+  id: string;
+  budget_id: string;
+  budget_name: string;
+  category_name: string;
+  alert_type: "budget_exceeded" | "budget_warning" | "savings_shortfall";
+  severity: "warning" | "critical";
+  currency: string;
+  allocated_amount: string;
+  actual_amount: string;
+  difference_amount: string;
+  percentage_used: string;
+  message: string;
+  period_start: string | null;
+  period_end: string | null;
+}
+
+export interface FinanceAlertsResponse {
+  items: FinanceAlertRecord[];
+}
+
+export function getFinanceAlerts(token: string) {
+  return financeRequest<FinanceAlertsResponse>(token, "/alerts");
+}
+
 export function extractBillFromFile(
   token: string,
   file: { uri: string; name: string; type: string },

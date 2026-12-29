@@ -10,8 +10,8 @@ import {
   Text,
   View,
 } from "react-native";
-import * as DocumentPicker from "expo-document-picker";
 import {
+  AlertTriangle,
   Camera,
   Edit3,
   Lock,
@@ -25,10 +25,11 @@ import {
 } from "lucide-react-native";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { useAuth } from "../contexts/AuthContext";
-import { Badge, Button, Card, EmptyState, Input, LoadingIndicator, Textarea } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Input, LoadingIndicator } from "../components/ui";
+import { BillScannerPanel } from "../components/finance/BillScannerPanel";
 import { PageContainer } from "../components/layout/PageContainer";
 import { PageHeading } from "../components/layout/PageHeading";
-import { extractBillDetails } from "../lib/bill-ocr";
+import type { ExtractedBillDetails } from "../lib/bill-ocr";
 import {
   createBudget,
   createCategory,
@@ -38,8 +39,8 @@ import {
   deleteCategory,
   deleteGoal,
   deleteTransaction,
-  extractBillFromFile,
   formatMoney,
+  getFinanceAlerts,
   getFinanceDashboard,
   isValidDecimalInput,
   listBudgets,
@@ -52,6 +53,7 @@ import {
   updateTransaction,
   type BudgetRecord,
   type CategoryRecord,
+  type FinanceAlertRecord,
   type FinanceDashboardResponse,
   type GoalRecord,
   type GoalStatus,
@@ -76,6 +78,7 @@ export default function FinanceScreen() {
 
   // Shared state
   const [dashboard, setDashboard] = useState<FinanceDashboardResponse | null>(null);
+  const [alerts, setAlerts] = useState<FinanceAlertRecord[]>([]);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [txTotal, setTxTotal] = useState(0);
@@ -109,7 +112,6 @@ export default function FinanceScreen() {
 
   // Bill scanner state
   const [showScanner, setShowScanner] = useState(false);
-  const [billText, setBillText] = useState("");
 
   // Budget form
   const [showBudgetForm, setShowBudgetForm] = useState(false);
@@ -148,7 +150,7 @@ export default function FinanceScreen() {
       else setLoading(true);
       setError(null);
       try {
-        const [dashRes, catRes, txRes, budRes, goalRes] = await Promise.all([
+        const [dashRes, catRes, txRes, budRes, goalRes, alertsRes] = await Promise.all([
           getFinanceDashboard(token, {
             date_from: dashFrom ? `${dashFrom}T00:00:00Z` : undefined,
             date_to: dashTo ? `${dashTo}T23:59:59Z` : undefined,
@@ -165,6 +167,7 @@ export default function FinanceScreen() {
           }),
           listBudgets(token),
           listGoals(token),
+          getFinanceAlerts(token).catch(() => ({ items: [] })),
         ]);
         setDashboard(dashRes);
         setCategories(catRes.items);
@@ -172,6 +175,7 @@ export default function FinanceScreen() {
         setTxTotal(txRes.total);
         setBudgets(budRes.items);
         setGoals(goalRes.items);
+        setAlerts(alertsRes.items);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not load finance data.");
       } finally {
@@ -288,54 +292,30 @@ export default function FinanceScreen() {
     ]);
   };
 
-  const handlePickBillFile = async () => {
-    setError(null);
-    try {
-      const picked = await DocumentPicker.getDocumentAsync({
-        type: ["application/pdf", "text/plain"],
-        copyToCacheDirectory: true,
-      });
-      if (picked.canceled || !picked.assets.length) return;
-      const asset = picked.assets[0];
-      setSubmitting(true);
-      const res = await extractBillFromFile(token, {
-        uri: asset.uri,
-        name: asset.name,
-        type: asset.mimeType || "application/octet-stream",
-      });
-      setBillText(res.extracted_text);
-      const parsed = extractBillDetails(res.extracted_text);
-      if (parsed.amount) setTxAmount(parsed.amount);
-      if (parsed.date) setTxDate(parsed.date);
+  const handleApplyScannedBill = (
+    parsed: ExtractedBillDetails,
+    selectedAmount: string | null,
+  ) => {
+    const finalAmount = selectedAmount ?? parsed.amount;
+    if (finalAmount) setTxAmount(finalAmount);
+    setTxCurrency(parsed.currency || "INR");
+    if (parsed.date) setTxDate(parsed.date);
+    const exactMatch = categories.find(
+      (c) => c.kind === "expense" && c.name.toLowerCase() === parsed.category.toLowerCase(),
+    );
+    if (exactMatch) {
+      setTxCategoryId(exactMatch.id);
+      setTxCategoryName(exactMatch.name);
+    } else {
       setTxCategoryId("");
       setTxCategoryName(parsed.category);
-      if (parsed.description) setTxDescription(parsed.description);
-      setTxType("expense");
-      setShowTxForm(true);
-      setShowScanner(false);
-      setSuccess("Bill details extracted. Review and confirm to save.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not scan bill.");
-    } finally {
-      setSubmitting(false);
     }
-  };
-
-  const handleParseBillText = () => {
-    if (!billText.trim()) {
-      setError("Paste receipt text or upload a PDF/TXT bill.");
-      return;
-    }
-    const parsed = extractBillDetails(billText);
-    if (parsed.amount) setTxAmount(parsed.amount);
-    if (parsed.date) setTxDate(parsed.date);
-    setTxCategoryId("");
-    setTxCategoryName(parsed.category);
     if (parsed.description) setTxDescription(parsed.description);
     setTxType("expense");
+    setEditingTxId(null);
     setShowTxForm(true);
     setShowScanner(false);
-    setSuccess("Bill text parsed. Review and confirm to save.");
+    setSuccess("Scanned bill prefilled. Review and confirm all fields before saving.");
   };
 
   const handleSaveBudget = async () => {
@@ -597,6 +577,58 @@ export default function FinanceScreen() {
               {/* OVERVIEW */}
               {activeTab === "overview" && dashboard && (
                 <View style={styles.section}>
+                  {alerts.length > 0 ? (
+                    <Card>
+                      <View style={styles.betweenRow}>
+                        <View style={styles.rowGap}>
+                          <AlertTriangle color={colors.warning} size={16} />
+                          <Text style={styles.itemTitle}>
+                            Budget & Savings Alerts ({alerts.length})
+                          </Text>
+                        </View>
+                        <Button
+                          onPress={() => setActiveTab("budgets")}
+                          size="sm"
+                          variant="ghost"
+                        >
+                          Budgets
+                        </Button>
+                      </View>
+                      <View style={styles.section}>
+                        {alerts.map((alert) => (
+                          <View
+                            key={alert.id}
+                            style={{
+                              padding: spacing.sm,
+                              borderRadius: radius.md,
+                              borderWidth: 1,
+                              borderColor:
+                                alert.severity === "critical"
+                                  ? "rgba(239, 68, 68, 0.4)"
+                                  : "rgba(245, 158, 11, 0.4)",
+                              backgroundColor:
+                                alert.severity === "critical"
+                                  ? "rgba(239, 68, 68, 0.08)"
+                                  : "rgba(245, 158, 11, 0.08)",
+                              gap: spacing.xs,
+                            }}
+                          >
+                            <View style={styles.betweenRow}>
+                              <Text style={styles.itemTitle}>{alert.category_name}</Text>
+                              <Badge variant={alert.severity === "critical" ? "error" : "warning"}>
+                                {alert.alert_type === "savings_shortfall"
+                                  ? "Savings Shortfall"
+                                  : alert.alert_type === "budget_exceeded"
+                                    ? "Exceeded"
+                                    : "Near Limit"}
+                              </Badge>
+                            </View>
+                            <Text style={styles.mutedText}>{alert.message}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    </Card>
+                  ) : null}
                   <View style={styles.rowGap}>
                     <Input
                       label="From (YYYY-MM-DD)"
@@ -769,35 +801,16 @@ export default function FinanceScreen() {
                       size="sm"
                       variant="secondary"
                     >
-                      Parse Bill
+                      Scan Bill
                     </Button>
                   </View>
 
                   {showScanner && (
-                    <Card title="Bill Text Extractor (PDF / TXT)">
-                      <View style={styles.section}>
-                        <Text style={styles.mutedText}>
-                          Extracts text from selectable PDFs or UTF-8 TXT bills (image OCR is not enabled).
-                        </Text>
-                        <Button
-                          disabled={submitting}
-                          onPress={() => void handlePickBillFile()}
-                          size="sm"
-                          variant="secondary"
-                        >
-                          Pick PDF or TXT Bill
-                        </Button>
-                        <Textarea
-                          label="Or paste receipt text"
-                          onChangeText={setBillText}
-                          placeholder="Paste receipt text (e.g. GRAND TOTAL Rs. 450.00)"
-                          value={billText}
-                        />
-                        <Button onPress={handleParseBillText} size="sm">
-                          Extract Details
-                        </Button>
-                      </View>
-                    </Card>
+                    <BillScannerPanel
+                      onApplyExtracted={handleApplyScannedBill}
+                      onClose={() => setShowScanner(false)}
+                      token={token}
+                    />
                   )}
 
                   {showTxForm && (

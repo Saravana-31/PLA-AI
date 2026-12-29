@@ -10,10 +10,13 @@
   },
   "dependencies": {
     "@pla-ai/design-tokens": "workspace:*",
+    "@react-native-ml-kit/text-recognition": "^2.0.0",
     "@supabase/supabase-js": "^2.120.0",
     "expo": "^58.1.1",
     "expo-constants": "~58.0.16",
+    "expo-dev-client": "^58.0.23",
     "expo-document-picker": "~58.0.5",
+    "expo-image-picker": "^58.0.10",
     "expo-linking": "~58.0.17",
     "expo-navigation-bar": "~58.0.4",
     "expo-router": "^58.0.34",

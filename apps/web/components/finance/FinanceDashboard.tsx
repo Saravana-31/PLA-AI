@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, BarChart3, RefreshCw, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, RefreshCw, Wallet } from "lucide-react";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { Badge, Button, Card, EmptyState, Input, LoadingIndicator } from "../ui";
 import {
   financeRequestJson,
   formatMoney,
+  type FinanceAlertRecord,
+  type FinanceAlertsResponse,
   type FinanceDashboardResponse,
 } from "../../lib/finance/types";
 
@@ -17,6 +19,7 @@ interface FinanceDashboardProps {
 
 export function FinanceDashboard({ refreshToken, onNavigateTab }: FinanceDashboardProps) {
   const [data, setData] = useState<FinanceDashboardResponse | null>(null);
+  const [alerts, setAlerts] = useState<FinanceAlertRecord[]>([]);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [loading, setLoading] = useState(true);
@@ -29,10 +32,16 @@ export function FinanceDashboard({ refreshToken, onNavigateTab }: FinanceDashboa
       const params = new URLSearchParams({ recent_limit: "5" });
       if (dateFrom) params.set("date_from", `${dateFrom}T00:00:00Z`);
       if (dateTo) params.set("date_to", `${dateTo}T23:59:59Z`);
-      const res = await financeRequestJson<FinanceDashboardResponse>(
-        `/api/finance/dashboard?${params.toString()}`,
-      );
+      const [res, alertsRes] = await Promise.all([
+        financeRequestJson<FinanceDashboardResponse>(
+          `/api/finance/dashboard?${params.toString()}`,
+        ),
+        financeRequestJson<FinanceAlertsResponse>("/api/finance/alerts").catch(() => ({
+          items: [],
+        })),
+      ]);
       setData(res);
+      setAlerts(alertsRes.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load finance dashboard.");
     } finally {
@@ -115,6 +124,58 @@ export function FinanceDashboard({ refreshToken, onNavigateTab }: FinanceDashboa
       {error && (
         <Card>
           <div style={{ color: colors.error, fontSize: typography.body.fontSize }}>{error}</div>
+        </Card>
+      )}
+
+      {alerts.length > 0 && (
+        <Card>
+          <div style={{ display: "grid", gap: spacing.sm }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: spacing.sm }}>
+              <div style={{ display: "flex", alignItems: "center", gap: spacing.xs }}>
+                <AlertTriangle size={16} color={colors.warning} />
+                <span style={{ fontWeight: 600, color: colors.text }}>
+                  Budget &amp; Savings Alerts ({alerts.length})
+                </span>
+              </div>
+              <Button onPress={() => onNavigateTab("budgets")} size="sm" variant="ghost">
+                Review Budgets
+              </Button>
+            </div>
+            {alerts.map((alert) => (
+              <div
+                key={alert.id}
+                style={{
+                  padding: spacing.sm,
+                  borderRadius: radius.md,
+                  border: `1px solid ${
+                    alert.severity === "critical"
+                      ? "rgba(239, 68, 68, 0.4)"
+                      : "rgba(245, 158, 11, 0.4)"
+                  }`,
+                  backgroundColor:
+                    alert.severity === "critical"
+                      ? "rgba(239, 68, 68, 0.08)"
+                      : "rgba(245, 158, 11, 0.08)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: spacing.sm,
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontSize: typography.body.fontSize, color: colors.text }}>
+                  {alert.message}
+                </span>
+                <Badge variant={alert.severity === "critical" ? "error" : "warning"}>
+                  {alert.alert_type === "savings_shortfall"
+                    ? "Savings Shortfall"
+                    : alert.alert_type === "budget_exceeded"
+                      ? "Exceeded"
+                      : "Near Limit"}
+                </Badge>
+              </div>
+            ))}
+          </div>
         </Card>
       )}
 

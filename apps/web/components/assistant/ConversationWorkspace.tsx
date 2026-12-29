@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent } from "react";
-import { FileText, MessageSquarePlus, Send, Trash2 } from "lucide-react";
+import { CheckCircle2, FileText, MessageSquarePlus, Send, Trash2, Wallet } from "lucide-react";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { Button, Card, EmptyState, LoadingIndicator, Textarea } from "../ui";
 
@@ -23,6 +23,16 @@ interface SourceReference {
   navigation_url?: string | null;
 }
 
+interface ProposedTransaction {
+  type: "income" | "expense";
+  amount: string;
+  currency: string;
+  category_name: string;
+  description: string;
+  occurred_at: string;
+  confidence_note?: string | null;
+}
+
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -33,6 +43,7 @@ interface ChatMessage {
     retrieval?: {
       ambiguity_detected?: boolean;
     };
+    proposed_transaction?: ProposedTransaction | null;
   };
 }
 
@@ -160,6 +171,41 @@ export function ConversationWorkspace() {
   const pendingConversationId = useRef<string | null>(null);
   const creatingConversationRef = useRef(false);
   const [creatingConversation, setCreatingConversation] = useState(false);
+  const [savingTxId, setSavingTxId] = useState<string | null>(null);
+  const [savedTxIds, setSavedTxIds] = useState<Record<string, boolean>>({});
+  const [dismissedTxIds, setDismissedTxIds] = useState<Record<string, boolean>>({});
+
+  const confirmProposedTransaction = useCallback(
+    async (messageId: string, tx: ProposedTransaction) => {
+      setSavingTxId(messageId);
+      setError("");
+      try {
+        const res = await fetch("/api/finance/transactions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: tx.type,
+            amount: tx.amount,
+            currency: tx.currency,
+            category_name: tx.category_name,
+            description: tx.description,
+            source: "assistant",
+            occurred_at: tx.occurred_at,
+          }),
+        });
+        if (!res.ok) {
+          const payload = await res.json().catch(() => null);
+          throw new Error(payload?.detail || payload?.error || "Could not save transaction.");
+        }
+        setSavedTxIds((prev) => ({ ...prev, [messageId]: true }));
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "Could not save transaction.");
+      } finally {
+        setSavingTxId(null);
+      }
+    },
+    [],
+  );
 
   const openConversation = useCallback(async (id: string) => {
     setSelectedId(id);
@@ -423,6 +469,80 @@ export function ConversationWorkspace() {
                       Multiple conflicting records matched this identifier. Verify the cited
                       pages below.
                     </p>
+                  ) : null}
+                  {message.role === "assistant" &&
+                  message.metadata?.proposed_transaction &&
+                  !dismissedTxIds[message.id] ? (
+                    <div
+                      className="mt-3 rounded-xl border p-3"
+                      style={{
+                        backgroundColor: "rgba(139, 92, 246, 0.08)",
+                        borderColor: "rgba(139, 92, 246, 0.35)",
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide"
+                          style={{ color: colors.primary }}
+                        >
+                          <Wallet aria-hidden="true" size={14} />
+                          Draft {message.metadata.proposed_transaction.type}
+                        </span>
+                        <span className="text-sm font-bold" style={{ color: colors.text }}>
+                          {message.metadata.proposed_transaction.currency}{" "}
+                          {message.metadata.proposed_transaction.amount}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs" style={{ color: colors.text }}>
+                        {message.metadata.proposed_transaction.description} ·{" "}
+                        <span style={{ color: colors.muted }}>
+                          {message.metadata.proposed_transaction.category_name}
+                        </span>
+                      </p>
+                      {savedTxIds[message.id] ? (
+                        <div className="mt-2 flex items-center justify-between">
+                          <span
+                            className="inline-flex items-center gap-1.5 text-xs font-medium"
+                            style={{ color: colors.success }}
+                          >
+                            <CheckCircle2 aria-hidden="true" size={14} />
+                            Saved to Finance
+                          </span>
+                          <a
+                            className="text-xs underline underline-offset-4"
+                            href="/finance"
+                            style={{ color: colors.secondary }}
+                          >
+                            View in Finance
+                          </a>
+                        </div>
+                      ) : (
+                        <div className="mt-2.5 flex flex-wrap gap-2">
+                          <Button
+                            disabled={savingTxId === message.id}
+                            onPress={() =>
+                              confirmProposedTransaction(
+                                message.id,
+                                message.metadata.proposed_transaction!,
+                              )
+                            }
+                            size="sm"
+                          >
+                            {savingTxId === message.id ? "Saving..." : "Confirm & Save"}
+                          </Button>
+                          <Button
+                            disabled={savingTxId === message.id}
+                            onPress={() =>
+                              setDismissedTxIds((prev) => ({ ...prev, [message.id]: true }))
+                            }
+                            size="sm"
+                            variant="ghost"
+                          >
+                            Dismiss
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   ) : null}
                   {message.role === "assistant" && messageSources(message).length ? (
                     <div className="mt-4 border-t pt-3" style={{ borderColor: colors.border }}>

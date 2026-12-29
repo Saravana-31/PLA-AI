@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { AmbientBackground, Button, Card, Input } from "../ui";
+import { PlaBrandMark } from "../ui/ModuleIcons";
 import { getBrowserSupabaseClient } from "../../lib/supabase/browser";
 
 type AuthMode = "login" | "register";
@@ -99,6 +100,21 @@ export function AuthForm({ mode }: AuthFormProps) {
       <AmbientBackground intensity="hero" />
       <div className="pla-page-enter relative z-10 grid w-full max-w-5xl grid-cols-1 items-center gap-10 lg:grid-cols-12">
         <div className="hidden space-y-5 lg:col-span-6 lg:block">
+          <div
+            className="overflow-hidden border"
+            style={{
+              borderRadius: radius.xl,
+              borderColor: "rgba(139, 92, 246, 0.35)",
+              boxShadow: "0 16px 40px rgba(8, 8, 16, 0.55)",
+            }}
+          >
+            <img
+              alt="PLA-AI — Think • Create • Achieve"
+              className="block w-full object-cover"
+              src="/pla-banner.png"
+              style={{ maxHeight: 220 }}
+            />
+          </div>
           <span
             className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-widest"
             style={{
@@ -141,7 +157,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         >
         <div className="mb-7 space-y-2">
           <Link
-            className="inline-flex min-h-11 items-center rounded-md focus-visible:outline focus-visible:outline-2"
+            className="inline-flex min-h-11 items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2"
             href="/"
             style={{
               color: colors.secondary,
@@ -149,7 +165,8 @@ export function AuthForm({ mode }: AuthFormProps) {
               outlineColor: colors.primary,
             }}
           >
-            PLA-AI
+            <PlaBrandMark size={24} />
+            <span className="font-semibold tracking-wide">PLA-AI</span>
           </Link>
           <h1
             style={{

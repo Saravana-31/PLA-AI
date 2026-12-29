@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 import fitz
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 
 from app.core.dependencies import AuthenticatedRequest, get_authenticated_request
 from app.modules.finance.finance_service import FinanceServiceError
@@ -15,6 +15,8 @@ from app.schemas.finance import (
     CategoryListResponse,
     CategoryResponse,
     CategoryUpdate,
+    CsvImportRequest,
+    CsvImportResponse,
     FinanceAlertsResponse,
     FinanceDashboardResponse,
     GoalCreate,
@@ -60,6 +62,54 @@ async def get_finance_alerts(
         return await request.app.state.finance_service.get_budget_alerts(
             authenticated.user,
             authenticated.access_token,
+        )
+    except FinanceServiceError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+
+
+@router.post("/import/csv", response_model=CsvImportResponse)
+async def import_csv_statement(
+    payload: CsvImportRequest,
+    request: Request,
+    authenticated: AuthenticatedRequest = Depends(get_authenticated_request),
+) -> CsvImportResponse:
+    try:
+        return await request.app.state.finance_service.import_csv_statement(
+            authenticated.user,
+            authenticated.access_token,
+            payload,
+        )
+    except FinanceServiceError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+
+
+@router.post("/import/pdf", response_model=CsvImportResponse)
+async def import_pdf_statement(
+    request: Request,
+    file: UploadFile = File(...),
+    currency: str = Form("INR"),
+    dry_run: bool = Form(False),
+    password: str | None = Form(None),
+    authenticated: AuthenticatedRequest = Depends(get_authenticated_request),
+) -> CsvImportResponse:
+    filename = (file.filename or "statement.pdf").lower()
+    if not filename.endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Only .pdf files are supported on /import/pdf.")
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="The uploaded PDF statement is empty.")
+    if len(data) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF statement exceeds the 15 MB limit.")
+    if b"%PDF-" not in data[:1024]:
+        raise HTTPException(status_code=400, detail="The uploaded file is not a valid PDF.")
+    try:
+        return await request.app.state.finance_service.import_pdf_statement(
+            authenticated.user,
+            authenticated.access_token,
+            data,
+            currency=currency,
+            dry_run=dry_run,
+            password=password,
         )
     except FinanceServiceError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error

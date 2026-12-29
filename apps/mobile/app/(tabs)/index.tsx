@@ -1,10 +1,11 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
-import { AlertTriangle, ArrowRight, ShieldCheck, Sparkles, Upload } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { AlertTriangle, ArrowRight, CalendarCheck2, ShieldCheck, Sparkles, Upload } from "lucide-react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
+import plaBanner from "../../assets/pla-banner.png";
 import { colors, spacing, typography } from "@pla-ai/design-tokens";
 import { useAuth } from "../../contexts/AuthContext";
-import { getFinanceAlerts, type FinanceAlertRecord } from "../../lib/finance-api";
+import { getTodayBriefing, type TodayBriefingResponse } from "../../lib/productivity-api";
 import { Badge, Button, Card, GlassPanel } from "../../components/ui";
 import { PageContainer } from "../../components/layout/PageContainer";
 import {
@@ -18,15 +19,15 @@ import {
 export default function HomeScreen() {
   const router = useRouter();
   const { session } = useAuth();
-  const [alerts, setAlerts] = useState<FinanceAlertRecord[]>([]);
+  const [briefing, setBriefing] = useState<TodayBriefingResponse | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
       if (!session?.access_token) return undefined;
-      getFinanceAlerts(session.access_token)
+      getTodayBriefing(session.access_token)
         .then((res) => {
-          if (active) setAlerts(res.items);
+          if (active) setBriefing(res);
         })
         .catch(() => undefined);
       return () => {
@@ -37,26 +38,53 @@ export default function HomeScreen() {
 
   return (
     <PageContainer>
-      {alerts.length > 0 ? (
-        <Card
-          accessibilityLabel="Review budget and savings alerts"
-          onPress={() => router.push("/finance")}
-          variant="interactive"
-        >
+      {briefing ? (
+        <GlassPanel variant="secondary">
           <View style={styles.bentoTop}>
             <View style={styles.brandRow}>
-              <AlertTriangle color={colors.warning} size={18} />
-              <Text style={styles.cardTitle}>Budget & Savings Alerts ({alerts.length})</Text>
+              <CalendarCheck2 color={colors.accent} size={18} />
+              <Text style={styles.cardTitle}>Today&apos;s Briefing</Text>
             </View>
-            <Badge variant={alerts[0].severity === "critical" ? "error" : "warning"}>
-              {alerts[0].category_name}
-            </Badge>
+            <Badge variant="info">{briefing.date}</Badge>
           </View>
-          <Text style={styles.cardDesc}>{alerts[0].message}</Text>
-        </Card>
+          <Text style={styles.cardDesc}>{briefing.summary_line}</Text>
+          <View style={[styles.heroActions, { marginTop: spacing.sm }]}>
+            <Button onPress={() => router.push("/productivity")} size="sm" variant="secondary">
+              {`Tasks (${briefing.due_today_tasks.length + briefing.overdue_tasks.length}/${briefing.open_tasks_count})`}
+            </Button>
+            <Button
+              leadingIcon={
+                briefing.budget_alerts_count > 0 ? (
+                  <AlertTriangle color={colors.warning} size={14} />
+                ) : undefined
+              }
+              onPress={() => router.push("/finance")}
+              size="sm"
+              variant="secondary"
+            >
+              {`Alerts (${briefing.budget_alerts_count})`}
+            </Button>
+            <Button onPress={() => router.push("/memory")} size="sm" variant="secondary">
+              {`Reviews (${briefing.pending_memory_reviews})`}
+            </Button>
+          </View>
+        </GlassPanel>
       ) : null}
       {/* Featured Hero Glass Panel */}
       <GlassPanel variant="highlight">
+        <Image
+          accessibilityLabel="PLA-AI banner"
+          resizeMode="cover"
+          source={plaBanner}
+          style={{
+            width: "100%",
+            height: 128,
+            borderRadius: 14,
+            marginBottom: spacing.sm,
+            borderWidth: 1,
+            borderColor: "rgba(139, 92, 246, 0.3)",
+          }}
+        />
         <View style={styles.heroHeader}>
           <View style={styles.brandRow}>
             <PlaBrandMark size={28} />

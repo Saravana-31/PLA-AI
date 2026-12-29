@@ -171,3 +171,42 @@ export interface FinanceAlertRecord {
 export interface FinanceAlertsResponse {
   items: FinanceAlertRecord[];
 }
+
+export interface CsvColumnMapping {
+  date_column?: string | null;
+  description_column?: string | null;
+  amount_column?: string | null;
+  debit_column?: string | null;
+  credit_column?: string | null;
+  type_column?: string | null;
+  category_column?: string | null;
+  reference_column?: string | null;
+}
+
+export interface CsvPreviewRow {
+  row_number: number;
+  occurred_at: string;
+  type: TransactionType;
+  amount: string;
+  currency: string;
+  category_name: string;
+  description: string;
+  source_record_key: string;
+  is_duplicate: boolean;
+}
+
+export interface CsvImportResponse {
+  job_id: string | null;
+  status: string;
+  detected_headers: string[];
+  suggested_mapping: CsvColumnMapping;
+  total_rows: number;
+  valid_rows: number;
+  imported_rows: number;
+  skipped_duplicates: number;
+  skipped_invalid: number;
+  total_income: string;
+  total_expense: string;
+  preview_rows: CsvPreviewRow[];
+  errors: string[];
+}

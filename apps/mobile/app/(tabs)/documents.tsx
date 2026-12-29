@@ -4,15 +4,18 @@ import * as DocumentPicker from "expo-document-picker";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   FileText,
   RefreshCw,
   Trash2,
 } from "lucide-react-native";
-import { colors, spacing, typography } from "@pla-ai/design-tokens";
+import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { useAuth } from "../../contexts/AuthContext";
-import { Badge, Button, Card, EmptyState, LoadingIndicator } from "../../components/ui";
+import { Badge, Button, Card, EmptyState, Input, LoadingIndicator } from "../../components/ui";
 import { PageContainer } from "../../components/layout/PageContainer";
 import { PageHeading } from "../../components/layout/PageHeading";
 
@@ -155,6 +158,9 @@ export default function DocumentsScreen() {
   const documentsRef = useRef(documents);
   const [selectedDocumentId, setSelectedDocumentId] = useState("");
   const [citedPage, setCitedPage] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [docPage, setDocPage] = useState(1);
+  const DOCS_PER_PAGE = 5;
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -201,6 +207,10 @@ export default function DocumentsScreen() {
     if (matched) {
       setSelectedDocumentId(matched.id);
       setCitedPage(validPage);
+      const idx = documents.findIndex((d) => d.id === matched.id);
+      if (idx >= 0) {
+        setDocPage(Math.floor(idx / DOCS_PER_PAGE) + 1);
+      }
     } else if (!error) {
       setCitedPage(null);
       setNotice("The referenced document could not be found in your library.");
@@ -303,6 +313,23 @@ export default function DocumentsScreen() {
     }
   }
 
+  const filteredDocuments = documents.filter((doc) => {
+    const q = searchQuery.trim().toLowerCase();
+    return !q || doc.filename.toLowerCase().includes(q) || doc.status.toLowerCase().includes(q);
+  });
+  const totalDocPages = Math.max(1, Math.ceil(filteredDocuments.length / DOCS_PER_PAGE));
+  const safeDocPage = Math.min(docPage, totalDocPages);
+  const pagedDocuments = filteredDocuments.slice(
+    (safeDocPage - 1) * DOCS_PER_PAGE,
+    safeDocPage * DOCS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    if (docPage > totalDocPages) {
+      setDocPage(totalDocPages);
+    }
+  }, [docPage, totalDocPages]);
+
   return (
     <PageContainer>
       <PageHeading
@@ -371,7 +398,32 @@ export default function DocumentsScreen() {
         </Card>
       ) : (
         <View style={styles.list}>
-          {documents.map((document) => {
+          <Input
+            label="Search library"
+            onChangeText={(v) => {
+              setSearchQuery(v);
+              setDocPage(1);
+            }}
+            placeholder="Filter by filename or status..."
+            value={searchQuery}
+          />
+          <View style={styles.folioBar}>
+            <View style={styles.folioLabelRow}>
+              <BookOpen color={colors.accent} size={16} />
+              <Text style={styles.folioText}>{`Page ${safeDocPage} of ${totalDocPages}`}</Text>
+            </View>
+            <Text style={styles.meta}>{`${filteredDocuments.length} docs`}</Text>
+          </View>
+          {pagedDocuments.length === 0 ? (
+            <Card>
+              <EmptyState
+                description="Try a different filename or clear your search filter."
+                icon={<FileText color={colors.primary} size={25} />}
+                title="No matching documents"
+              />
+            </Card>
+          ) : (
+            pagedDocuments.map((document) => {
             const expanded = selectedDocumentId === document.id;
             return (
               <Card key={document.id}>
@@ -433,7 +485,30 @@ export default function DocumentsScreen() {
                 </View>
               </Card>
             );
-          })}
+          }))}
+          {totalDocPages > 1 ? (
+            <View style={styles.paginationRow}>
+              <Button
+                disabled={safeDocPage <= 1}
+                leadingIcon={<ChevronLeft color={colors.text} size={14} />}
+                onPress={() => setDocPage((p) => Math.max(1, p - 1))}
+                size="sm"
+                variant="secondary"
+              >
+                Prev
+              </Button>
+              <Text style={styles.meta}>{`Folio ${safeDocPage} / ${totalDocPages}`}</Text>
+              <Button
+                disabled={safeDocPage >= totalDocPages}
+                onPress={() => setDocPage((p) => Math.min(totalDocPages, p + 1))}
+                size="sm"
+                trailingIcon={<ChevronRight color={colors.text} size={14} />}
+                variant="secondary"
+              >
+                Next
+              </Button>
+            </View>
+          ) : null}
         </View>
       )}
       <Button
@@ -470,6 +545,30 @@ const styles = StyleSheet.create({
     fontSize: typography.body.fontSize,
   },
   list: { gap: spacing.md },
+  folioBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: "rgba(139, 92, 246, 0.35)",
+    backgroundColor: colors.elevated,
+  },
+  folioLabelRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  folioText: {
+    color: colors.text,
+    fontFamily: typography.fontFamily.native,
+    fontSize: typography.caption.fontSize,
+    fontWeight: "600",
+  },
+  paginationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
   documentHeading: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
   documentTitle: { flex: 1, gap: spacing.xs },
   filename: {

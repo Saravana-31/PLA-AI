@@ -32,21 +32,32 @@ async function proxyFinanceRequest(request: Request, context: RouteContext) {
   const search = new URL(request.url).search;
   const target = `${backendUrl.replace(/\/+$/, "")}/api/v1/finance${endpoint ? `/${endpoint}` : ""}${search}`;
   const headers = new Headers({ Authorization: `Bearer ${auth.accessToken}` });
-  let body: string | undefined;
+  let body: BodyInit | undefined;
 
   if (request.method === "POST" || request.method === "PATCH") {
-    const rawBody = await request.text();
-    if (rawBody.length > 32_000) {
-      return NextResponse.json({ detail: "Finance request is too large." }, { status: 413 });
-    }
-    if (rawBody) {
-      try {
-        JSON.parse(rawBody);
-      } catch {
-        return NextResponse.json({ detail: "Invalid JSON request body." }, { status: 400 });
+    const contentType = request.headers.get("content-type") || "";
+    if (contentType.includes("multipart/form-data")) {
+      const rawBuffer = await request.arrayBuffer();
+      if (rawBuffer.byteLength > 15_500_000) {
+        return NextResponse.json({ detail: "Statement file is too large." }, { status: 413 });
       }
-      body = rawBody;
-      headers.set("Content-Type", "application/json");
+      body = rawBuffer;
+      headers.set("Content-Type", contentType);
+    } else {
+      const rawBody = await request.text();
+      const maxBodyBytes = endpoint === "import/csv" ? 5_500_000 : 32_000;
+      if (rawBody.length > maxBodyBytes) {
+        return NextResponse.json({ detail: "Finance request is too large." }, { status: 413 });
+      }
+      if (rawBody) {
+        try {
+          JSON.parse(rawBody);
+        } catch {
+          return NextResponse.json({ detail: "Invalid JSON request body." }, { status: 400 });
+        }
+        body = rawBody;
+        headers.set("Content-Type", "application/json");
+      }
     }
   }
 

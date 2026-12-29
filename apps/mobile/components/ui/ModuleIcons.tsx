@@ -1,5 +1,6 @@
-import type { ColorValue } from "react-native";
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
+import { Image, type ColorValue } from "react-native";
+import Svg, { Circle, Path, Rect } from "react-native-svg";
+import plaIcon from "../../assets/icon.png";
 import { colors } from "@pla-ai/design-tokens";
 
 interface MobileIconProps {
@@ -10,17 +11,16 @@ interface MobileIconProps {
 
 export function PlaBrandMark({ size = 28 }: MobileIconProps) {
   return (
-    <Svg fill="none" height={size} viewBox="0 0 32 32" width={size}>
-      <Defs>
-        <LinearGradient id="mBrand" x1="0" x2="32" y1="0" y2="32">
-          <Stop offset="0%" stopColor={colors.primaryBright} />
-          <Stop offset="100%" stopColor={colors.accent} />
-        </LinearGradient>
-      </Defs>
-      <Rect fill="url(#mBrand)" fillOpacity="0.2" height="28" rx="9" stroke="url(#mBrand)" strokeWidth="1.6" width="28" x="2" y="2" />
-      <Path d="M16 7L23 14L16 25L9 14L16 7Z" fill="url(#mBrand)" fillOpacity="0.35" stroke="url(#mBrand)" strokeWidth="1.6" />
-      <Circle cx="16" cy="14" fill={colors.text} r="2.2" />
-    </Svg>
+    <Image
+      accessibilityLabel="PLA-AI logo"
+      resizeMode="cover"
+      source={plaIcon}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.max(6, Math.round(size * 0.24)),
+      }}
+    />
   );
 }
 
@@ -75,6 +75,17 @@ export function FinanceIcon({ size = 20, color = colors.muted, active = false }:
       <Rect fill={stroke} fillOpacity={active ? "0.22" : "0.08"} height="14" rx="3" stroke={stroke} strokeWidth="1.6" width="18" x="3" y="5" />
       <Path d="M3 10H21" stroke={stroke} strokeWidth="1.5" />
       <Circle cx="16.5" cy="14.5" fill={colors.accent} fillOpacity="0.55" r="1.8" stroke={stroke} strokeWidth="1.2" />
+    </Svg>
+  );
+}
+
+export function ProductivityIcon({ size = 20, color = colors.muted, active = false }: MobileIconProps) {
+  const stroke = active ? colors.primaryBright : color;
+  return (
+    <Svg fill="none" height={size} viewBox="0 0 24 24" width={size}>
+      <Rect fill={stroke} fillOpacity={active ? "0.2" : "0.08"} height="18" rx="4" stroke={stroke} strokeWidth="1.6" width="18" x="3" y="3" />
+      <Path d="M7.5 10L9.5 12L13 8.5" stroke={colors.accent} strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" />
+      <Path d="M14.5 10.5H17M7.5 15.5H16.5" stroke={stroke} strokeLinecap="round" strokeWidth="1.5" />
     </Svg>
   );
 }

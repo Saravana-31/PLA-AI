@@ -285,3 +285,54 @@ class FinanceAlert(BaseModel):
 class FinanceAlertsResponse(BaseModel):
     items: list[FinanceAlert]
 
+
+class CsvColumnMapping(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date_column: str | None = None
+    description_column: str | None = None
+    amount_column: str | None = None
+    debit_column: str | None = None
+    credit_column: str | None = None
+    type_column: str | None = None
+    category_column: str | None = None
+    reference_column: str | None = None
+
+
+class CsvImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    csv_content: str = Field(min_length=1, max_length=5_000_000)
+    currency: str = Field(default="INR", min_length=3, max_length=3)
+    dry_run: bool = False
+    column_mapping: CsvColumnMapping | None = None
+
+
+class CsvPreviewRow(BaseModel):
+    row_number: int
+    occurred_at: datetime
+    type: TransactionType
+    amount: Decimal
+    currency: str
+    category_name: str
+    description: str
+    source_record_key: str
+    is_duplicate: bool = False
+
+
+class CsvImportResponse(BaseModel):
+    job_id: UUID | None = None
+    status: str
+    detected_headers: list[str]
+    suggested_mapping: CsvColumnMapping
+    total_rows: int
+    valid_rows: int
+    imported_rows: int
+    skipped_duplicates: int
+    skipped_invalid: int
+    total_income: Decimal
+    total_expense: Decimal
+    preview_rows: list[CsvPreviewRow]
+    errors: list[str]
+
+

@@ -2,8 +2,84 @@ export interface OcrRecognitionResult {
   text: string;
 }
 
+interface MlKitFrame {
+  top: number;
+  left: number;
+  width?: number;
+  height?: number;
+}
+
+interface MlKitLine {
+  text?: string;
+  frame?: MlKitFrame;
+}
+
+interface MlKitBlock {
+  text?: string;
+  frame?: MlKitFrame;
+  lines?: MlKitLine[];
+}
+
+interface MlKitResult {
+  text?: string;
+  blocks?: MlKitBlock[];
+}
+
 interface MlKitRecognizer {
-  recognize: (uri: string) => Promise<{ text?: string } | null>;
+  recognize: (uri: string) => Promise<MlKitResult | null>;
+}
+
+/**
+ * Reconstruct reading-order lines from ML Kit bounding boxes so multi-column
+ * receipts (e.g. "GRAND TOTAL" on the left, "588.00" on the right) stay on the same line.
+ */
+export function reconstructLinesFromMlKitResult(result: MlKitResult): string {
+  const positionedLines: { text: string; top: number; left: number; height: number }[] = [];
+
+  for (const block of result.blocks ?? []) {
+    for (const line of block.lines ?? []) {
+      const text = (line.text ?? "").trim();
+      if (!text || !line.frame || typeof line.frame.top !== "number" || typeof line.frame.left !== "number") {
+        continue;
+      }
+      positionedLines.push({
+        text,
+        top: line.frame.top,
+        left: line.frame.left,
+        height: typeof line.frame.height === "number" && line.frame.height > 0 ? line.frame.height : 24,
+      });
+    }
+  }
+
+  if (positionedLines.length < 2) {
+    return (result.text ?? "").trim();
+  }
+
+  positionedLines.sort((a, b) => a.top - b.top || a.left - b.left);
+
+  const heights = positionedLines.map((l) => l.height).sort((a, b) => a - b);
+  const medianHeight = heights[Math.floor(heights.length / 2)] || 24;
+  const rowTolerance = Math.max(12, medianHeight * 0.65);
+
+  const rows: typeof positionedLines[] = [];
+  for (const item of positionedLines) {
+    const lastRow = rows[rows.length - 1];
+    if (lastRow && Math.abs(item.top - lastRow[0].top) <= rowTolerance) {
+      lastRow.push(item);
+    } else {
+      rows.push([item]);
+    }
+  }
+
+  return rows
+    .map((row) =>
+      row
+        .sort((a, b) => a.left - b.left)
+        .map((item) => item.text)
+        .join(" "),
+    )
+    .join("\n")
+    .trim();
 }
 
 export async function recognizeTextFromImage(imageUri: string): Promise<OcrRecognitionResult> {
@@ -37,7 +113,7 @@ export async function recognizeTextFromImage(imageUri: string): Promise<OcrRecog
     );
   }
 
-  let result: { text?: string } | null;
+  let result: MlKitResult | null;
   try {
     result = await recognizer.recognize(imageUri);
   } catch (error) {
@@ -51,7 +127,7 @@ export async function recognizeTextFromImage(imageUri: string): Promise<OcrRecog
     throw new Error(`Could not read text from image: ${msg}`, { cause: error });
   }
 
-  const text = (result?.text ?? "").trim();
+  const text = result ? reconstructLinesFromMlKitResult(result) : "";
   if (!text) {
     throw new Error(
       "No readable text was detected. Ensure the receipt is well-lit, sharp, and try again.",

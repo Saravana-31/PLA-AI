@@ -16,6 +16,9 @@ from app.schemas.finance import (
     CategoryListResponse,
     CategoryResponse,
     CategoryUpdate,
+    CsvImportRequest,
+    CsvImportResponse,
+    CsvPreviewRow,
     FinanceAlert,
     FinanceAlertsResponse,
     FinanceDashboardResponse,
@@ -1007,6 +1010,225 @@ class FinanceService:
                         )
         alerts.sort(key=lambda item: (0 if item.severity == "critical" else 1, item.budget_name, item.category_name))
         return FinanceAlertsResponse(items=alerts)
+
+    async def import_csv_statement(
+        self,
+        user: VerifiedUser,
+        access_token: str,
+        payload: CsvImportRequest,
+    ) -> CsvImportResponse:
+        from app.modules.finance.csv_importer import parse_csv_statement
+
+        parsed = parse_csv_statement(
+            payload.csv_content,
+            column_mapping=payload.column_mapping,
+            default_currency=payload.currency,
+        )
+        return await self._commit_parsed_statement(
+            user,
+            access_token,
+            parsed,
+            currency=payload.currency,
+            dry_run=payload.dry_run,
+            statement_format="csv",
+        )
+
+    async def import_pdf_statement(
+        self,
+        user: VerifiedUser,
+        access_token: str,
+        pdf_bytes: bytes,
+        *,
+        currency: str = "INR",
+        dry_run: bool = False,
+        password: str | None = None,
+    ) -> CsvImportResponse:
+        from app.modules.finance.csv_importer import parse_pdf_statement_bytes
+
+        parsed = parse_pdf_statement_bytes(
+            pdf_bytes,
+            default_currency=currency,
+            password=password,
+        )
+        return await self._commit_parsed_statement(
+            user,
+            access_token,
+            parsed,
+            currency=currency,
+            dry_run=dry_run,
+            statement_format="pdf",
+        )
+
+    async def _commit_parsed_statement(
+        self,
+        user: VerifiedUser,
+        access_token: str,
+        parsed: Any,
+        *,
+        currency: str,
+        dry_run: bool,
+        statement_format: str,
+    ) -> CsvImportResponse:
+        existing_rows = await self._request(
+            "GET",
+            "/rest/v1/finance_transactions",
+            user,
+            access_token,
+            params={
+                "select": "source_record_key",
+                "user_id": f"eq.{user.id}",
+                "source_record_key": "not.is.null",
+            },
+        )
+        existing_keys = {
+            str(r["source_record_key"])
+            for r in (existing_rows if isinstance(existing_rows, list) else [])
+            if r.get("source_record_key")
+        }
+
+        seen_in_batch: set[str] = set()
+        to_insert = []
+        skipped_duplicates = 0
+        preview_rows: list[CsvPreviewRow] = []
+        total_income = Decimal("0.00")
+        total_expense = Decimal("0.00")
+
+        for row in parsed.rows:
+            is_dup = row.source_record_key in existing_keys or row.source_record_key in seen_in_batch
+            if is_dup:
+                skipped_duplicates += 1
+            else:
+                seen_in_batch.add(row.source_record_key)
+                to_insert.append(row)
+                if row.tx_type == "income":
+                    total_income += row.amount
+                else:
+                    total_expense += row.amount
+
+            if len(preview_rows) < 20:
+                preview_rows.append(
+                    CsvPreviewRow(
+                        row_number=row.row_number,
+                        occurred_at=row.occurred_at,
+                        type=row.tx_type,
+                        amount=row.amount,
+                        currency=row.currency,
+                        category_name=row.category_name,
+                        description=row.description,
+                        source_record_key=row.source_record_key,
+                        is_duplicate=is_dup,
+                    )
+                )
+
+        skipped_invalid = max(0, parsed.total_rows - len(parsed.rows))
+        if dry_run or not to_insert:
+            return CsvImportResponse(
+                job_id=None,
+                status="dry_run" if dry_run else "completed",
+                detected_headers=parsed.headers,
+                suggested_mapping=parsed.suggested_mapping,
+                total_rows=parsed.total_rows,
+                valid_rows=len(parsed.rows),
+                imported_rows=0,
+                skipped_duplicates=skipped_duplicates,
+                skipped_invalid=skipped_invalid,
+                total_income=total_income.quantize(MONEY_QUANTUM),
+                total_expense=total_expense.quantize(MONEY_QUANTUM),
+                preview_rows=preview_rows,
+                errors=parsed.errors,
+            )
+
+        job_rows = await self._request(
+            "POST",
+            "/rest/v1/finance_import_jobs",
+            user,
+            access_token,
+            json={
+                "user_id": user.id,
+                "source_type": "csv",
+                "status": "pending",
+                "total_rows": parsed.total_rows,
+                "imported_rows": 0,
+                "skipped_duplicates": skipped_duplicates,
+            },
+            prefer="return=representation",
+        )
+        if not isinstance(job_rows, list) or not job_rows:
+            raise FinanceServiceError("Could not create statement import job.", 500)
+        job_id = job_rows[0]["id"]
+
+        cat_res = await self.list_categories(user, access_token)
+        cat_map = {
+            (c.kind, c.name.casefold()): str(c.id)
+            for c in cat_res.items
+        }
+
+        imported_count = 0
+        chunk_size = 100
+        for start in range(0, len(to_insert), chunk_size):
+            batch = to_insert[start : start + chunk_size]
+            payload_rows = [
+                {
+                    "user_id": user.id,
+                    "category_id": cat_map.get((item.tx_type, item.category_name.casefold())),
+                    "category_name": item.category_name,
+                    "type": item.tx_type,
+                    "amount": str(item.amount),
+                    "currency": item.currency,
+                    "description": item.description,
+                    "source": "csv",
+                    "source_record_key": item.source_record_key,
+                    "import_job_id": str(job_id),
+                    "occurred_at": item.occurred_at.isoformat(),
+                }
+                for item in batch
+            ]
+            await self._request(
+                "POST",
+                "/rest/v1/finance_transactions",
+                user,
+                access_token,
+                json=payload_rows,
+                prefer="return=minimal",
+            )
+            imported_count += len(batch)
+
+        await self._request(
+            "PATCH",
+            "/rest/v1/finance_import_jobs",
+            user,
+            access_token,
+            params={"id": f"eq.{job_id}", "user_id": f"eq.{user.id}"},
+            json={
+                "status": "completed",
+                "imported_rows": imported_count,
+                "skipped_duplicates": skipped_duplicates,
+                "reconciliation_summary": {
+                    "format": statement_format,
+                    "total_income": str(total_income.quantize(MONEY_QUANTUM)),
+                    "total_expense": str(total_expense.quantize(MONEY_QUANTUM)),
+                    "currency": currency.upper(),
+                },
+                "completed_at": datetime.now(timezone.utc).isoformat(),
+            },
+            prefer="return=minimal",
+        )
+
+        return CsvImportResponse(
+            job_id=job_id,
+            status="completed",
+            detected_headers=parsed.headers,
+            suggested_mapping=parsed.suggested_mapping,
+            total_rows=parsed.total_rows,
+            valid_rows=len(parsed.rows),
+            imported_rows=imported_count,
+            skipped_duplicates=skipped_duplicates,
+            skipped_invalid=skipped_invalid,
+            total_income=total_income.quantize(MONEY_QUANTUM),
+            total_expense=total_expense.quantize(MONEY_QUANTUM),
+            preview_rows=preview_rows,
+            errors=parsed.errors,
+        )
 
     @staticmethod
     def _build_goal_response(row: dict[str, Any]) -> GoalResponse:

@@ -74,8 +74,8 @@ function extractDate(rawText: string): string | null {
     return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
   }
 
-  // 2. Indian DD/MM/YYYY or DD-MM-YYYY
-  const dmy = rawText.match(/\b(0?[1-9]|[12]\d|3[01])[/-](0?[1-9]|1[0-2])[/-](20\d{2}|\d{2})\b/);
+  // 2. Indian DD/MM/YYYY or DD-MM-YYYY (with optional OCR spaces around separators)
+  const dmy = rawText.match(/\b(0?[1-9]|[12]\d|3[01])\s*[/-]\s*(0?[1-9]|1[0-2])\s*[/-]\s*(20\d{2}|\d{2})\b/);
   if (dmy) {
     const year = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
     return `${year}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
@@ -121,12 +121,14 @@ function extractMerchant(rawText: string): string | null {
 }
 
 export function extractBillDetails(rawText: string): ExtractedBillDetails {
-  const lines = rawText
+  // Repair OCR-split decimals like "588. 00" -> "588.00"
+  const normalizedText = rawText.replace(/(\d)\.\s+(\d{2})\b/g, "$1.$2");
+  const lines = normalizedText
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
 
-  const upperFull = rawText.toUpperCase();
+  const upperFull = normalizedText.toUpperCase();
   let currency = "INR";
   if (/(?:₹|RS\.?|INR|GSTIN|CGST|SGST|IGST)/.test(upperFull)) {
     currency = "INR";
@@ -151,7 +153,8 @@ export function extractBillDetails(rawText: string): ExtractedBillDetails {
 
   const moneyRegex = /(?:RS\.?|INR|₹|\$|€)?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/gi;
 
-  for (const rawLine of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = lines[i];
     const sanitized = stripNonMonetaryIdentifiers(rawLine);
     const upper = sanitized.toUpperCase();
 
@@ -181,10 +184,26 @@ export function extractBillDetails(rawText: string): ExtractedBillDetails {
 
     // High-confidence Grand Total / Amount Paid / Net Payable
     if (/(?:GRAND\s*TOTAL|NET\s*(?:AMOUNT|PAYABLE)|AMOUNT\s*(?:PAID|PAYABLE|DUE)|TOTAL\s*(?:PAYABLE|DUE|AMOUNT)|BALANCE\s*DUE)/.test(upper)) {
+      let foundOnLine = false;
       for (const m of upper.matchAll(moneyRegex)) {
         const val = parseMoneyNumber(m[1]);
         if (val !== null) {
           addCandidate(val, "Grand Total", 100);
+          foundOnLine = true;
+        }
+      }
+      // If ML Kit split "GRAND TOTAL" and ": 588.00" onto adjacent lines, check next 2 lines
+      if (!foundOnLine) {
+        for (let offset = 1; offset <= 2 && i + offset < lines.length; offset += 1) {
+          const nextUpper = stripNonMonetaryIdentifiers(lines[i + offset]).toUpperCase();
+          for (const m of nextUpper.matchAll(moneyRegex)) {
+            const val = parseMoneyNumber(m[1]);
+            if (val !== null) {
+              addCandidate(val, "Grand Total", 100);
+              foundOnLine = true;
+            }
+          }
+          if (foundOnLine) break;
         }
       }
       continue;
@@ -239,12 +258,12 @@ export function extractBillDetails(rawText: string): ExtractedBillDetails {
   const hasAmbiguousTotals = tiedTop.length > 1 && topScore < 100;
 
   const amount = amountCandidates.length > 0 ? amountCandidates[0].amount : null;
-  const date = extractDate(rawText);
-  const merchant = extractMerchant(rawText);
+  const date = extractDate(normalizedText);
+  const merchant = extractMerchant(normalizedText);
 
-  const lower = rawText.toLowerCase();
+  const lower = normalizedText.toLowerCase();
   let category = "Other";
-  if (/(grocery|supermarket|mart|restaurant|cafe|food|dinner|lunch|breakfast|coffee|bakery|sweet)/.test(lower)) {
+  if (/(grocery|supermarket|mart|restaurant|cafe|food|dinner|lunch|breakfast|coffee|bakery|sweet|mess|hotel|bhavan|parota|parotta|biryani|noodles|chappathi|chapati|dosa|idli|thali|canteen|dhaba|tiffin|meals)/.test(lower)) {
     category = "Food";
   } else if (/(uber|ola|cab|metro|flight|fuel|petrol|diesel|travel|bus|train|irctc|toll)/.test(lower)) {
     category = "Travel";

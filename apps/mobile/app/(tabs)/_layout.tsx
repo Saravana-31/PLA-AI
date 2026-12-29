@@ -5,8 +5,8 @@ import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { ProfileMenuButton } from "../../components/navigation/ProfileMenuButton";
 import {
   AssistantIcon,
-  DocumentsIcon,
-  MemoryIcon,
+  FinanceIcon,
+  ProductivityIcon,
   WorkspaceIcon,
 } from "../../components/ui/ModuleIcons";
 
@@ -78,25 +78,39 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="memory"
+        name="finance"
         options={{
-          title: "Memory",
+          title: "Finance",
           tabBarIcon: ({ color, focused }) => (
             <TabIcon focused={focused}>
-              <MemoryIcon active={focused} color={color} size={20} />
+              <FinanceIcon active={focused} color={color} size={20} />
             </TabIcon>
           ),
         }}
       />
       <Tabs.Screen
-        name="documents"
+        name="productivity"
         options={{
-          title: "Documents",
+          title: "Productivity",
           tabBarIcon: ({ color, focused }) => (
             <TabIcon focused={focused}>
-              <DocumentsIcon active={focused} color={color} size={20} />
+              <ProductivityIcon active={focused} color={color} size={20} />
             </TabIcon>
           ),
+        }}
+      />
+      <Tabs.Screen
+        name="memory"
+        options={{
+          href: null,
+          title: "Memory",
+        }}
+      />
+      <Tabs.Screen
+        name="documents"
+        options={{
+          href: null,
+          title: "Documents",
         }}
       />
     </Tabs>

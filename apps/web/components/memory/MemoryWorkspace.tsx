@@ -188,12 +188,17 @@ export function MemoryWorkspace() {
   const [editPredicate, setEditPredicate] = useState("");
   const [editObject, setEditObject] = useState("");
   const [editCategory, setEditCategory] = useState("");
+  const [memOffset, setMemOffset] = useState(0);
+  const MEM_PAGE_SIZE = 20;
 
   const loadMemories = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ limit: "50" });
+      const params = new URLSearchParams({
+        limit: String(MEM_PAGE_SIZE),
+        offset: String(memOffset),
+      });
       if (statusFilter !== "all") params.set("verification_status", statusFilter);
       if (sourceFilter !== "all") params.set("source_type", sourceFilter);
       if (search.trim()) params.set("search", search.trim());
@@ -205,6 +210,10 @@ export function MemoryWorkspace() {
     } finally {
       setLoading(false);
     }
+  }, [memOffset, search, sourceFilter, statusFilter]);
+
+  useEffect(() => {
+    setMemOffset(0);
   }, [search, sourceFilter, statusFilter]);
 
   const loadEntities = useCallback(async () => {
@@ -694,6 +703,36 @@ export function MemoryWorkspace() {
               ))}
             </div>
           )}
+          {viewMode === "memories" && (memOffset > 0 || memories.length >= MEM_PAGE_SIZE) ? (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginTop: spacing.md,
+              }}
+            >
+              <Button
+                disabled={memOffset <= 0 || loading}
+                onPress={() => setMemOffset((prev) => Math.max(0, prev - MEM_PAGE_SIZE))}
+                size="sm"
+                variant="secondary"
+              >
+                Previous
+              </Button>
+              <span style={{ color: colors.muted, fontSize: typography.caption.fontSize }}>
+                {`Page ${Math.floor(memOffset / MEM_PAGE_SIZE) + 1}`}
+              </span>
+              <Button
+                disabled={memories.length < MEM_PAGE_SIZE || loading}
+                onPress={() => setMemOffset((prev) => prev + MEM_PAGE_SIZE)}
+                size="sm"
+                variant="secondary"
+              >
+                Next
+              </Button>
+            </div>
+          ) : null}
         </div>
 
         {/* Detail panel */}

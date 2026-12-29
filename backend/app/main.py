@@ -7,6 +7,7 @@ from app.api.v1.documents import router as documents_router
 from app.api.v1.finance import router as finance_router
 from app.api.v1.health import router as health_router
 from app.api.v1.memories import router as memories_router
+from app.api.v1.productivity import router as productivity_router
 from app.api.v1.profile import router as profile_router
 from app.core.config import Settings, get_settings
 from app.core.security import JWKSCache
@@ -17,6 +18,7 @@ from app.modules.conversations.conversation_service import ConversationService
 from app.modules.finance.finance_service import FinanceService
 from app.modules.memory.extraction_service import KnowledgeExtractionService
 from app.modules.memory.memory_service import MemoryService
+from app.modules.productivity.productivity_service import ProductivityService
 from app.rag.generation.providers import create_llm_provider
 from app.services.profile_service import ProfileService
 
@@ -42,6 +44,11 @@ def create_app(
     llm_provider = create_llm_provider(app_settings)
     application.state.memory_service = MemoryService(app_settings)
     application.state.finance_service = FinanceService(app_settings)
+    application.state.productivity_service = ProductivityService(
+        app_settings,
+        finance_service=application.state.finance_service,
+        memory_service=application.state.memory_service,
+    )
     application.state.knowledge_extraction_service = KnowledgeExtractionService(llm_provider)
     application.state.conversation_service = ConversationService(
         app_settings,
@@ -65,6 +72,7 @@ def create_app(
     application.include_router(conversations_router, prefix="/api/v1/conversations")
     application.include_router(memories_router, prefix="/api/v1/memories")
     application.include_router(finance_router, prefix="/api/v1/finance")
+    application.include_router(productivity_router, prefix="/api/v1/productivity")
     return application
 
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import plaBanner from "../../assets/pla-banner.png";
 import { Link } from "expo-router";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { useAuth } from "../../contexts/AuthContext";
@@ -57,6 +58,12 @@ export function AuthForm({ mode }: AuthFormProps) {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Card style={styles.card}>
           <View style={styles.heading}>
+            <Image
+              accessibilityLabel="PLA-AI banner"
+              resizeMode="cover"
+              source={plaBanner}
+              style={styles.banner}
+            />
             <Text style={styles.brand}>PLA-AI</Text>
             <Text style={styles.title}>{isRegister ? "Create your account" : "Welcome back"}</Text>
             <Text style={styles.description}>
@@ -150,6 +157,13 @@ const styles = StyleSheet.create({
   },
   card: { width: "100%", maxWidth: 480, alignSelf: "center", gap: spacing.lg },
   heading: { gap: spacing.sm },
+  banner: {
+    width: "100%",
+    height: 140,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: "rgba(139, 92, 246, 0.35)",
+  },
   brand: {
     color: colors.secondary,
     fontFamily: typography.fontFamily.native,

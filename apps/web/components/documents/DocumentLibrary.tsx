@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   FileText,
   RefreshCw,
@@ -12,7 +15,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
-import { Badge, Button, Card, EmptyState, LoadingIndicator } from "../ui";
+import { Badge, Button, Card, EmptyState, Input, LoadingIndicator } from "../ui";
 
 interface DocumentRecord {
   id: string;
@@ -129,6 +132,9 @@ export function DocumentLibrary() {
   const [selectedDocument, setSelectedDocument] = useState<DocumentRecord | null>(null);
   const [citedDocumentId, setCitedDocumentId] = useState("");
   const [citedPage, setCitedPage] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [docPage, setDocPage] = useState(1);
+  const DOCS_PER_PAGE = 6;
   const fileInput = useRef<HTMLInputElement>(null);
 
   const loadDocuments = useCallback(async () => {
@@ -164,6 +170,10 @@ export function DocumentLibrary() {
       setCitedDocumentId(matched.id);
       setCitedPage(validPage);
       setSelectedDocument(matched);
+      const idx = documents.findIndex((d) => d.id === matched.id);
+      if (idx >= 0) {
+        setDocPage(Math.floor(idx / DOCS_PER_PAGE) + 1);
+      }
       setError("");
     } else if (!error) {
       setCitedDocumentId("");
@@ -251,6 +261,23 @@ export function DocumentLibrary() {
     setDragging(false);
     void uploadFile(event.dataTransfer.files[0]);
   }
+
+  const filteredDocuments = documents.filter((doc) => {
+    const q = searchQuery.trim().toLowerCase();
+    return !q || doc.filename.toLowerCase().includes(q) || doc.status.toLowerCase().includes(q);
+  });
+  const totalDocPages = Math.max(1, Math.ceil(filteredDocuments.length / DOCS_PER_PAGE));
+  const safeDocPage = Math.min(docPage, totalDocPages);
+  const pagedDocuments = filteredDocuments.slice(
+    (safeDocPage - 1) * DOCS_PER_PAGE,
+    safeDocPage * DOCS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    if (docPage > totalDocPages) {
+      setDocPage(totalDocPages);
+    }
+  }, [docPage, totalDocPages]);
 
   return (
     <div className="space-y-5">
@@ -369,8 +396,47 @@ export function DocumentLibrary() {
           />
         </Card>
       ) : (
-        <div aria-label="Your documents" className="space-y-3">
-          {documents.map((document) => (
+        <div aria-label="Your documents" className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="w-full sm:max-w-xs">
+              <Input
+                label="Search library"
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setDocPage(1);
+                }}
+                placeholder="Filter by filename or status..."
+                value={searchQuery}
+              />
+            </div>
+            <div
+              className="flex items-center gap-2 rounded-xl border px-3 py-2"
+              style={{
+                backgroundColor: colors.elevated,
+                borderColor: "rgba(139, 92, 246, 0.35)",
+              }}
+            >
+              <BookOpen aria-hidden="true" color={colors.accent} size={16} />
+              <span className="text-xs font-semibold" style={{ color: colors.text }}>
+                {`Page ${safeDocPage} of ${totalDocPages}`}
+              </span>
+              <span className="text-xs" style={{ color: colors.muted }}>
+                {`(${filteredDocuments.length} docs)`}
+              </span>
+            </div>
+          </div>
+
+          {pagedDocuments.length === 0 ? (
+            <Card>
+              <EmptyState
+                description="Try a different filename or clear your search filter."
+                icon={<FileText aria-hidden="true" color={colors.primary} size={25} />}
+                title="No matching documents"
+              />
+            </Card>
+          ) : (
+            <div className="space-y-3 transition-opacity duration-200">
+              {pagedDocuments.map((document) => (
             <Card key={document.id}>
               <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-start gap-3">
@@ -419,7 +485,41 @@ export function DocumentLibrary() {
                 </div>
               </div>
             </Card>
-          ))}
+              ))}
+            </div>
+          )}
+
+          {totalDocPages > 1 ? (
+            <div
+              className="flex items-center justify-between rounded-xl border px-4 py-3"
+              style={{
+                backgroundColor: colors.surface,
+                borderColor: "rgba(139, 92, 246, 0.3)",
+              }}
+            >
+              <Button
+                disabled={safeDocPage <= 1}
+                leadingIcon={<ChevronLeft size={16} />}
+                onPress={() => setDocPage((p) => Math.max(1, p - 1))}
+                size="sm"
+                variant="secondary"
+              >
+                Previous Page
+              </Button>
+              <span className="text-xs font-medium" style={{ color: colors.muted }}>
+                {`Folio ${safeDocPage} / ${totalDocPages}`}
+              </span>
+              <Button
+                disabled={safeDocPage >= totalDocPages}
+                onPress={() => setDocPage((p) => Math.min(totalDocPages, p + 1))}
+                size="sm"
+                trailingIcon={<ChevronRight size={16} />}
+                variant="secondary"
+              >
+                Next Page
+              </Button>
+            </div>
+          ) : null}
         </div>
       )}
       <p

@@ -125,11 +125,17 @@ export default function MemoryScreen() {
     [session?.access_token],
   );
 
+  const [memOffset, setMemOffset] = useState(0);
+  const MEM_PAGE_SIZE = 20;
+
   const loadMemories = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ limit: "40" });
+      const params = new URLSearchParams({
+        limit: String(MEM_PAGE_SIZE),
+        offset: String(memOffset),
+      });
       if (statusFilter !== "all") params.set("verification_status", statusFilter);
       if (search.trim()) params.set("search", search.trim());
       const data = await fetchJson<MemoryListResponse>(`?${params.toString()}`);
@@ -140,7 +146,11 @@ export default function MemoryScreen() {
     } finally {
       setLoading(false);
     }
-  }, [fetchJson, search, statusFilter]);
+  }, [fetchJson, memOffset, search, statusFilter]);
+
+  useEffect(() => {
+    setMemOffset(0);
+  }, [search, statusFilter]);
 
   useEffect(() => {
     void loadMemories();
@@ -196,8 +206,12 @@ export default function MemoryScreen() {
   };
 
   return (
-    <PageContainer>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+    <PageContainer scrollable={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+      >
         <PageHeading
           description="Review, confirm, and manage structured personal facts extracted from your documents and conversations."
           title="Personal Memory"
@@ -414,6 +428,29 @@ export default function MemoryScreen() {
             ))}
           </View>
         )}
+        {(memOffset > 0 || memories.length >= MEM_PAGE_SIZE) ? (
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: spacing.sm }}>
+            <Button
+              disabled={memOffset <= 0 || loading}
+              onPress={() => setMemOffset((prev) => Math.max(0, prev - MEM_PAGE_SIZE))}
+              size="sm"
+              variant="secondary"
+            >
+              Prev
+            </Button>
+            <Text style={styles.metricLabel}>
+              {`Page ${Math.floor(memOffset / MEM_PAGE_SIZE) + 1}`}
+            </Text>
+            <Button
+              disabled={memories.length < MEM_PAGE_SIZE || loading}
+              onPress={() => setMemOffset((prev) => prev + MEM_PAGE_SIZE)}
+              size="sm"
+              variant="secondary"
+            >
+              Next
+            </Button>
+          </View>
+        ) : null}
       </ScrollView>
     </PageContainer>
   );
@@ -422,7 +459,7 @@ export default function MemoryScreen() {
 const styles = StyleSheet.create({
   scrollContent: {
     gap: spacing.md,
-    paddingBottom: spacing.xl,
+    paddingBottom: 112,
   },
   metricsRow: {
     flexDirection: "row",

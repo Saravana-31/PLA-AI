@@ -718,3 +718,164 @@ async def test_answer_generation_allows_finance_context_with_nonempty_sources_an
     assert ans2.sufficient_evidence is True
     assert ans2.source_ids == []
     assert cited2 == []
+
+
+@pytest.mark.anyio
+async def test_csv_statement_parser_and_import_deduplication():
+    from fastapi import FastAPI
+    from app.api.v1.finance import router as finance_router
+    from app.modules.finance.csv_importer import parse_csv_statement
+    from app.schemas.finance import CsvImportRequest
+
+    csv_text = (
+        "Txn Date,Narration,Debit,Credit,Reference\n"
+        "15/01/2026,UPI/SWIGGY/12345,240.00,,UTR1001\n"
+        "16/01/2026,ACME CORP SALARY,,50000.00,UTR1002\n"
+        "17/01/2026,UPI/ZEPTO GROCERIES,1250.50,,UTR1003\n"
+    )
+    parsed = parse_csv_statement(csv_text)
+    assert parsed.total_rows == 3
+    assert len(parsed.rows) == 3
+    assert parsed.rows[0].tx_type == "expense"
+    assert parsed.rows[0].category_name == "Food"
+    assert parsed.rows[1].tx_type == "income"
+    assert parsed.rows[1].category_name == "Salary"
+    assert parsed.rows[2].category_name == "Groceries"
+
+    user = VerifiedUser(id=str(uuid4()), email="user@example.com")
+    job_id = uuid4()
+    rest = AsyncMock()
+    service = FinanceService(Settings(), rest=rest)
+
+    # 1. Dry run with 1 pre-existing duplicate key
+    rest.request.side_effect = [
+        [{"source_record_key": parsed.rows[0].source_record_key}],
+    ]
+    dry_res = await service.import_csv_statement(
+        user,
+        "tok",
+        CsvImportRequest(csv_content=csv_text, currency="INR", dry_run=True),
+    )
+    assert dry_res.status == "dry_run"
+    assert dry_res.valid_rows == 3
+    assert dry_res.skipped_duplicates == 1
+    assert dry_res.imported_rows == 0
+    assert dry_res.total_income == Decimal("50000.00")
+    assert dry_res.total_expense == Decimal("1250.50")
+
+    # 2. Live import skips duplicate and inserts 2 new rows
+    rest.request.side_effect = [
+        [{"source_record_key": parsed.rows[0].source_record_key}],  # existing keys
+        [{"id": str(job_id)}],  # create job
+        [],  # list_categories
+        None,  # batch insert transactions
+        None,  # update job completed
+    ]
+    live_res = await service.import_csv_statement(
+        user,
+        "tok",
+        CsvImportRequest(csv_content=csv_text, currency="INR", dry_run=False),
+    )
+    assert live_res.status == "completed"
+    assert live_res.job_id == job_id
+    assert live_res.imported_rows == 2
+    assert live_res.skipped_duplicates == 1
+
+    # 3. API endpoint test
+    mock_service = AsyncMock()
+    mock_service.import_csv_statement.return_value = live_res
+    app = FastAPI()
+    app.include_router(finance_router, prefix="/api/v1/finance")
+    app.state.finance_service = mock_service
+    app.dependency_overrides[get_authenticated_request] = lambda: AuthenticatedRequest(
+        user=user, access_token="tok"
+    )
+    client = TestClient(app)
+    resp = client.post(
+        "/api/v1/finance/import/csv",
+        json={"csv_content": csv_text, "currency": "INR", "dry_run": False},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["imported_rows"] == 2
+
+
+@pytest.mark.anyio
+async def test_pdf_statement_parser_and_import_endpoint():
+    import fitz
+    from fastapi import FastAPI
+    from app.api.v1.finance import router as finance_router
+    from app.modules.finance.csv_importer import parse_pdf_statement_bytes
+
+    pdf_doc = fitz.open()
+    page = pdf_doc.new_page()
+    page.insert_text(
+        (40, 60),
+        "HDFC BANK STATEMENT\n"
+        "Date Narration Amount Balance\n"
+        "15/01/2026 UPI/SWIGGY FOOD 240.00 DR 10,000.00\n"
+        "16/01/2026 ACME SALARY CREDIT 50,000.00 CR 60,000.00\n"
+        "17/01/2026 UPI/ZEPTO MART 1,250.50 58,749.50\n",
+    )
+    pdf_bytes = pdf_doc.tobytes()
+    pdf_doc.close()
+
+    parsed = parse_pdf_statement_bytes(pdf_bytes, default_currency="INR")
+    assert len(parsed.rows) == 3
+    assert parsed.rows[0].tx_type == "expense"
+    assert parsed.rows[0].amount == Decimal("240.00")
+    assert parsed.rows[0].category_name == "Food"
+    assert parsed.rows[1].tx_type == "income"
+    assert parsed.rows[1].amount == Decimal("50000.00")
+    assert parsed.rows[1].category_name == "Salary"
+    # Running balance dropped from 60000.00 to 58749.50 -> inferred expense
+    assert parsed.rows[2].tx_type == "expense"
+    assert parsed.rows[2].category_name == "Groceries"
+
+    user = VerifiedUser(id=str(uuid4()), email="user@example.com")
+    job_id = uuid4()
+    rest = AsyncMock()
+    rest.request.side_effect = [
+        [],  # existing keys
+        [{"id": str(job_id)}],  # import job
+        [],  # list_categories
+        None,  # insert transactions
+        None,  # update job
+    ]
+    service = FinanceService(Settings(), rest=rest)
+    app = FastAPI()
+    app.include_router(finance_router, prefix="/api/v1/finance")
+    app.state.finance_service = service
+    app.dependency_overrides[get_authenticated_request] = lambda: AuthenticatedRequest(
+        user=user, access_token="tok"
+    )
+    client = TestClient(app)
+    resp = client.post(
+        "/api/v1/finance/import/pdf",
+        data={"currency": "INR", "dry_run": "false"},
+        files={"file": ("statement_2026.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["imported_rows"] == 3
+
+
+def test_pdf_statement_skips_brought_forward_and_detects_neft_cr_and_credit_interest():
+    import fitz
+    from app.modules.finance.csv_importer import parse_pdf_statement_bytes
+
+    pdf_doc = fitz.open()
+    page = pdf_doc.new_page()
+    page.insert_text(
+        (40, 60),
+        "30-NOV-2025 B/F 18,750.76\n"
+        "01-JAN-2026 31-DEC-2025 Credit Interest Capitalised 99.00 18,849.76\n"
+        "30-MAY-2026 NEFT CR-IDIB000N174-Rajesh 90,000.00 111,000.00\n",
+    )
+    pdf_bytes = pdf_doc.tobytes()
+    pdf_doc.close()
+
+    parsed = parse_pdf_statement_bytes(pdf_bytes, default_currency="INR")
+    assert len(parsed.rows) == 2
+    assert parsed.rows[0].tx_type == "income"
+    assert parsed.rows[0].amount == Decimal("99.00")
+    assert parsed.rows[1].tx_type == "income"
+    assert parsed.rows[1].amount == Decimal("90000.00")

@@ -26,6 +26,25 @@ test("extracts Indian GST receipt details and ignores GSTIN, phone, and invoice 
   assert.ok(result.inferredFields.includes("category"));
 });
 
+test("extracts Grand Total, date, and Food category from columnar mess receipt", () => {
+  const raw = `KUMAR MESS
+RS ROAD PERUNDURAI
+8760876080
+GST33CGSPS6729Q1Z7
+76995 : 185 DT : 22/12/26 TM: 19:26:21
+1 CHICKEN KOTHU PAROTA 120.00
+2 CHICKEN RICE 110.00
+5 CHAPPATHI 75.00
+GRAND TOTAL
+: 588. 00
+THANK YOU`;
+  const result = extractBillDetails(raw);
+  assert.equal(result.merchant, "KUMAR MESS");
+  assert.equal(result.amount, "588.00");
+  assert.equal(result.date, "2026-12-22");
+  assert.equal(result.category, "Food");
+});
+
 test("recognizes DD MMM YYYY date and flags ambiguous totals when multiple candidates tie", () => {
   const receipt = `
     Metro Cab Services
@@ -40,10 +59,48 @@ test("recognizes DD MMM YYYY date and flags ambiguous totals when multiple candi
   assert.ok(result.amountCandidates.length >= 2);
 });
 
+test("extracts Grand Total, date, and Food category from columnar mess receipt", () => {
+  const raw = `KUMAR MESS
+RS ROAD PERUNDURAI
+8760876080
+GST33CGSPS6729Q1Z7
+76995 : 185 DT : 22/12/26 TM: 19:26:21
+1 CHICKEN KOTHU PAROTA 120.00
+2 CHICKEN RICE 110.00
+5 CHAPPATHI 75.00
+GRAND TOTAL
+: 588. 00
+THANK YOU`;
+  const result = extractBillDetails(raw);
+  assert.equal(result.merchant, "KUMAR MESS");
+  assert.equal(result.amount, "588.00");
+  assert.equal(result.date, "2026-12-22");
+  assert.equal(result.category, "Food");
+});
+
 test("handles empty or unreadable OCR text without inventing values", () => {
   const result = extractBillDetails("   \n  ");
   assert.equal(result.amount, null);
   assert.equal(result.date, null);
   assert.equal(result.merchant, null);
   assert.equal(result.amountCandidates.length, 0);
+});
+
+test("extracts Grand Total, date, and Food category from columnar mess receipt", () => {
+  const raw = `KUMAR MESS
+RS ROAD PERUNDURAI
+8760876080
+GST33CGSPS6729Q1Z7
+76995 : 185 DT : 22/12/26 TM: 19:26:21
+1 CHICKEN KOTHU PAROTA 120.00
+2 CHICKEN RICE 110.00
+5 CHAPPATHI 75.00
+GRAND TOTAL
+: 588. 00
+THANK YOU`;
+  const result = extractBillDetails(raw);
+  assert.equal(result.merchant, "KUMAR MESS");
+  assert.equal(result.amount, "588.00");
+  assert.equal(result.date, "2026-12-22");
+  assert.equal(result.category, "Food");
 });

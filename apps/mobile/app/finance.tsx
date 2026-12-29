@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   Camera,
   Edit3,
+  FileSpreadsheet,
   Lock,
   PieChart,
   Plus,
@@ -27,6 +28,7 @@ import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { useAuth } from "../contexts/AuthContext";
 import { Badge, Button, Card, EmptyState, Input, LoadingIndicator } from "../components/ui";
 import { BillScannerPanel } from "../components/finance/BillScannerPanel";
+import { CsvImportPanel } from "../components/finance/CsvImportPanel";
 import { PageContainer } from "../components/layout/PageContainer";
 import { PageHeading } from "../components/layout/PageHeading";
 import type { ExtractedBillDetails } from "../lib/bill-ocr";
@@ -110,8 +112,9 @@ export default function FinanceScreen() {
   const [txDescription, setTxDescription] = useState("");
   const [txDate, setTxDate] = useState(() => new Date().toISOString().slice(0, 10));
 
-  // Bill scanner state
+  // Bill scanner & CSV import state
   const [showScanner, setShowScanner] = useState(false);
+  const [showCsvImport, setShowCsvImport] = useState(false);
 
   // Budget form
   const [showBudgetForm, setShowBudgetForm] = useState(false);
@@ -536,12 +539,14 @@ export default function FinanceScreen() {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
       style={{ flex: 1, backgroundColor: colors.background }}
     >
-      <PageContainer>
+      <PageContainer scrollable={false}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               onRefresh={() => void loadAll(true)}
@@ -803,7 +808,26 @@ export default function FinanceScreen() {
                     >
                       Scan Bill
                     </Button>
+                    <Button
+                      leadingIcon={<FileSpreadsheet color={colors.text} size={14} />}
+                      onPress={() => setShowCsvImport((p) => !p)}
+                      size="sm"
+                      variant="secondary"
+                    >
+                      Import Statement
+                    </Button>
                   </View>
+
+                  {showCsvImport && (
+                    <CsvImportPanel
+                      onClose={() => setShowCsvImport(false)}
+                      onImported={() => {
+                        setSuccess("CSV statement imported.");
+                        void loadAll(true);
+                      }}
+                      token={token}
+                    />
+                  )}
 
                   {showScanner && (
                     <BillScannerPanel
@@ -1340,7 +1364,7 @@ export default function FinanceScreen() {
 const styles = StyleSheet.create({
   scrollContent: {
     gap: spacing.md,
-    paddingBottom: spacing.xl,
+    paddingBottom: 112,
   },
   tabsRow: {
     flexDirection: "row",

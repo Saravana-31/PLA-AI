@@ -5,8 +5,14 @@
     "scheme": "pla-ai",
     "version": "0.1.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0F19",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0B0F19"
+    },
     "androidStatusBar": {
       "barStyle": "light-content",
       "backgroundColor": "#0B0F19",
@@ -14,6 +20,10 @@
     },
     "android": {
       "package": "com.plaai.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B0F19"
+      },
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.READ_MEDIA_IMAGES",
@@ -53,6 +63,9 @@
       "eas": {
         "projectId": "0509d126-f8cb-4f30-ab54-4f08d880ebd7"
       }
+    },
+    "web": {
+      "favicon": "./assets/icon.png"
     }
   }
 }

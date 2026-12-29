@@ -8,19 +8,23 @@ interface ModuleIconProps extends SVGProps<SVGSVGElement> {
   active?: boolean;
 }
 
-export function PlaBrandMark({ size = 24, ...props }: ModuleIconProps) {
+export function PlaBrandMark({ size = 24, className }: { size?: number; className?: string }) {
   return (
-    <svg fill="none" height={size} viewBox="0 0 32 32" width={size} {...props}>
-      <defs>
-        <linearGradient id="plaBrandGrad" x1="0" x2="32" y1="0" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={colors.primaryBright} />
-          <stop offset="100%" stopColor={colors.accent} />
-        </linearGradient>
-      </defs>
-      <rect fill="url(#plaBrandGrad)" fillOpacity="0.18" height="28" rx="9" stroke="url(#plaBrandGrad)" strokeWidth="1.5" width="28" x="2" y="2" />
-      <path d="M16 7L23 14L16 25L9 14L16 7Z" fill="url(#plaBrandGrad)" fillOpacity="0.35" stroke="url(#plaBrandGrad)" strokeLinejoin="round" strokeWidth="1.6" />
-      <circle cx="16" cy="14" fill={colors.text} r="2.2" />
-    </svg>
+    <img
+      alt="PLA-AI"
+      className={className}
+      height={size}
+      src="/pla-logo.png"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.max(6, Math.round(size * 0.24)),
+        objectFit: "cover",
+        display: "block",
+        flexShrink: 0,
+      }}
+      width={size}
+    />
   );
 }
 

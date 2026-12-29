@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useRouter } from "expo-router";
-import { Settings, UserRound, Wallet } from "lucide-react-native";
+import { Brain, FileText, Settings, Wallet } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { colors, spacing, typography } from "@pla-ai/design-tokens";
 import { Button, Card } from "../components/ui";
@@ -39,17 +39,24 @@ export default function ProfileScreen() {
 
       <View style={styles.menu}>
         <Button
-          leadingIcon={<Wallet color={colors.background} size={18} />}
-          onPress={() => router.push("/finance")}
+          leadingIcon={<FileText color={colors.background} size={18} />}
+          onPress={() => router.push("/documents")}
         >
-          Finance
+          Documents
         </Button>
         <Button
-          leadingIcon={<UserRound color={colors.secondary} size={18} />}
-          onPress={() => router.push("/productivity")}
+          leadingIcon={<Brain color={colors.secondary} size={18} />}
+          onPress={() => router.push("/memory")}
           variant="secondary"
         >
-          Productivity
+          Memory
+        </Button>
+        <Button
+          leadingIcon={<Wallet color={colors.secondary} size={18} />}
+          onPress={() => router.push("/finance")}
+          variant="secondary"
+        >
+          Finance
         </Button>
         <Button
           leadingIcon={<Settings color={colors.secondary} size={18} />}

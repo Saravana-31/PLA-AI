@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Edit3, Plus, Receipt, RefreshCw, Trash2 } from "lucide-react";
+import { Edit3, FileSpreadsheet, Plus, Receipt, RefreshCw, Trash2 } from "lucide-react";
 import { colors, radius, spacing, typography } from "@pla-ai/design-tokens";
 import { Badge, Button, Card, EmptyState, Input, LoadingIndicator } from "../ui";
+import { CsvImportPanel } from "./CsvImportPanel";
 import {
   financeRequestJson,
   formatMoney,
@@ -36,6 +37,7 @@ export function TransactionsPanel({ categories, onDataChanged }: TransactionsPan
 
   // Create / Edit form state
   const [showForm, setShowForm] = useState(false);
+  const [showCsvImport, setShowCsvImport] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [txType, setTxType] = useState<TransactionType>("expense");
   const [amount, setAmount] = useState("");
@@ -260,7 +262,7 @@ export function TransactionsPanel({ categories, onDataChanged }: TransactionsPan
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: spacing.xs }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: spacing.xs }}>
             <Button
               leadingIcon={<RefreshCw size={14} />}
               onPress={() => void loadTransactions()}
@@ -268,6 +270,14 @@ export function TransactionsPanel({ categories, onDataChanged }: TransactionsPan
               variant="secondary"
             >
               Refresh
+            </Button>
+            <Button
+              leadingIcon={<FileSpreadsheet size={14} />}
+              onPress={() => setShowCsvImport((prev) => !prev)}
+              size="sm"
+              variant="secondary"
+            >
+              {showCsvImport ? "Close Import" : "Import Statement"}
             </Button>
             <Button
               leadingIcon={<Plus size={14} />}
@@ -292,6 +302,17 @@ export function TransactionsPanel({ categories, onDataChanged }: TransactionsPan
         <Card>
           <div style={{ color: colors.success, fontSize: typography.body.fontSize }}>{success}</div>
         </Card>
+      )}
+
+      {showCsvImport && (
+        <CsvImportPanel
+          onClose={() => setShowCsvImport(false)}
+          onImported={() => {
+            setSuccess("CSV statement imported.");
+            void loadTransactions();
+            onDataChanged();
+          }}
+        />
       )}
 
       {/* Create / Edit Form */}

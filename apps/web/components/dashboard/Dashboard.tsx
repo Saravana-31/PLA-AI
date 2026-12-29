@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowRight, ShieldCheck, Sparkles, Upload } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarCheck2, ShieldCheck, Sparkles, Upload } from "lucide-react";
 import { colors, radius, typography } from "@pla-ai/design-tokens";
 import { Badge, Button, GlassPanel } from "../ui";
-import type { FinanceAlertRecord, FinanceAlertsResponse } from "../../lib/finance/types";
+import type { TodayBriefingResponse } from "../../lib/productivity/types";
 import {
   AssistantIcon,
   DocumentsIcon,
@@ -16,15 +16,15 @@ import {
 
 export function Dashboard() {
   const router = useRouter();
-  const [alerts, setAlerts] = useState<FinanceAlertRecord[]>([]);
+  const [briefing, setBriefing] = useState<TodayBriefingResponse | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/finance/alerts", { cache: "no-store" })
-      .then((res) => (res.ok ? (res.json() as Promise<FinanceAlertsResponse>) : { items: [] }))
+    fetch("/api/productivity/briefing", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<TodayBriefingResponse>) : null))
       .then((data) => {
-        if (active && Array.isArray(data.items)) {
-          setAlerts(data.items);
+        if (active && data) {
+          setBriefing(data);
         }
       })
       .catch(() => undefined);
@@ -35,28 +35,41 @@ export function Dashboard() {
 
   return (
     <div className="pla-page-enter space-y-6">
-      {alerts.length > 0 && (
-        <GlassPanel className="p-4" variant="secondary">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <AlertTriangle aria-hidden="true" className="mt-0.5 shrink-0" color={colors.warning} size={18} />
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold" style={{ color: colors.text }}>
-                    Budget &amp; Savings Alerts ({alerts.length})
-                  </span>
-                  <Badge variant={alerts[0].severity === "critical" ? "error" : "warning"}>
-                    {alerts[0].category_name}
-                  </Badge>
-                </div>
-                <p className="text-xs" style={{ color: colors.muted }}>
-                  {alerts[0].message}
-                </p>
+      {briefing && (
+        <GlassPanel className="p-5" variant="secondary">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <CalendarCheck2 aria-hidden="true" color={colors.accent} size={18} />
+                <span className="text-sm font-semibold" style={{ color: colors.text }}>
+                  Today&apos;s Briefing
+                </span>
+                <Badge variant="info">{briefing.date}</Badge>
+              </div>
+              <p className="text-xs leading-relaxed" style={{ color: colors.muted }}>
+                {briefing.summary_line}
+              </p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button onPress={() => router.push("/productivity")} size="sm" variant="secondary">
+                  {`Tasks Due / Open (${briefing.due_today_tasks.length + briefing.overdue_tasks.length} / ${briefing.open_tasks_count})`}
+                </Button>
+                <Button
+                  leadingIcon={
+                    briefing.budget_alerts_count > 0 ? (
+                      <AlertTriangle color={colors.warning} size={14} />
+                    ) : undefined
+                  }
+                  onPress={() => router.push("/finance")}
+                  size="sm"
+                  variant="secondary"
+                >
+                  {`Budget Alerts (${briefing.budget_alerts_count})`}
+                </Button>
+                <Button onPress={() => router.push("/memory")} size="sm" variant="secondary">
+                  {`Pending Memory Reviews (${briefing.pending_memory_reviews})`}
+                </Button>
               </div>
             </div>
-            <Button onPress={() => router.push("/finance")} size="sm" variant="secondary">
-              Review in Finance
-            </Button>
           </div>
         </GlassPanel>
       )}
@@ -65,6 +78,20 @@ export function Dashboard() {
         {/* Featured Hero + AI Assistant Spotlight (7 cols) */}
         <GlassPanel className="flex flex-col justify-between gap-6 p-7 sm:p-9 lg:col-span-7" variant="highlight">
           <div className="space-y-4">
+            <div
+              className="overflow-hidden border"
+              style={{
+                borderRadius: radius.lg,
+                borderColor: "rgba(139, 92, 246, 0.3)",
+              }}
+            >
+              <img
+                alt="PLA-AI — Think • Create • Achieve"
+                className="block w-full object-cover"
+                src="/pla-banner.png"
+                style={{ maxHeight: 168 }}
+              />
+            </div>
             <div className="flex items-center justify-between gap-3">
               <Badge showDot variant="info">
                 PLA-AI Intelligence Workspace

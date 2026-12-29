@@ -6,6 +6,10 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "PLA-AI | Personal Intelligence Workspace",
   description: "A personal intelligence workspace for knowledge, documents, and everyday thinking.",
+  icons: {
+    icon: "/pla-logo.png",
+    apple: "/pla-logo.png",
+  },
 };
 
 export default function RootLayout({

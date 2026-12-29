@@ -436,17 +436,125 @@ export function getFinanceAlerts(token: string) {
   return financeRequest<FinanceAlertsResponse>(token, "/alerts");
 }
 
+export interface CsvColumnMapping {
+  date_column?: string | null;
+  description_column?: string | null;
+  amount_column?: string | null;
+  debit_column?: string | null;
+  credit_column?: string | null;
+  type_column?: string | null;
+  category_column?: string | null;
+  reference_column?: string | null;
+}
+
+export interface CsvPreviewRow {
+  row_number: number;
+  occurred_at: string;
+  type: TransactionType;
+  amount: string;
+  currency: string;
+  category_name: string;
+  description: string;
+  source_record_key: string;
+  is_duplicate: boolean;
+}
+
+export interface CsvImportResponse {
+  job_id: string | null;
+  status: string;
+  detected_headers: string[];
+  suggested_mapping: CsvColumnMapping;
+  total_rows: number;
+  valid_rows: number;
+  imported_rows: number;
+  skipped_duplicates: number;
+  skipped_invalid: number;
+  total_income: string;
+  total_expense: string;
+  preview_rows: CsvPreviewRow[];
+  errors: string[];
+}
+
+export function importCsvStatement(
+  token: string,
+  payload: {
+    csv_content: string;
+    currency?: string;
+    dry_run?: boolean;
+    column_mapping?: CsvColumnMapping | null;
+  },
+) {
+  return financeRequest<CsvImportResponse>(token, "/import/csv", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function importPdfStatement(
+  token: string,
+  file: { uri: string; name: string; type: string },
+  options?: { currency?: string; dry_run?: boolean; password?: string },
+): Promise<CsvImportResponse> {
+  const formData = new FormData();
+  const nativeFormData = formData as FormData & {
+    append(name: string, value: { uri: string; name: string; type: string } | string): void;
+  };
+  nativeFormData.append("file", file);
+  nativeFormData.append("currency", (options?.currency ?? "INR").trim().toUpperCase() || "INR");
+  nativeFormData.append("dry_run", options?.dry_run ? "true" : "false");
+  if (options?.password?.trim()) {
+    nativeFormData.append("password", options.password.trim());
+  }
+  return financeMultipartRequest<CsvImportResponse>(token, "/import/pdf", formData);
+}
+
 export function extractBillFromFile(
   token: string,
   file: { uri: string; name: string; type: string },
-) {
+): Promise<BillExtractResponse> {
   const formData = new FormData();
   const nativeFormData = formData as FormData & {
     append(name: string, value: { uri: string; name: string; type: string }): void;
   };
   nativeFormData.append("file", file);
-  return financeRequest<BillExtractResponse>(token, "/bills/extract", {
-    method: "POST",
-    body: formData,
+  return financeMultipartRequest<BillExtractResponse>(token, "/bills/extract", formData);
+}
+
+function financeMultipartRequest<T>(
+  accessToken: string,
+  path: string,
+  formData: FormData,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `${getFinanceApiBaseUrl()}/api/v1/finance${path}`);
+    request.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+    request.timeout = 120_000;
+    request.onerror = () =>
+      reject(new Error("Network error. Check that the PLA-AI backend is reachable."));
+    request.ontimeout = () =>
+      reject(new Error("Upload timed out. Check your connection and try again."));
+    request.onload = () => {
+      let payload: T | { detail?: string } | null;
+      try {
+        payload = JSON.parse(request.responseText) as T | { detail?: string };
+      } catch {
+        payload = null;
+      }
+      if (request.status < 200 || request.status >= 300) {
+        const detail =
+          payload && typeof payload === "object" && "detail" in payload
+            ? payload.detail
+            : undefined;
+        reject(new Error(mapHttpError(request.status, detail)));
+        return;
+      }
+      if (payload === null || typeof payload !== "object") {
+        reject(new Error("Finance service returned an invalid response."));
+        return;
+      }
+      resolve(payload as T);
+    };
+    request.send(formData);
   });
 }
